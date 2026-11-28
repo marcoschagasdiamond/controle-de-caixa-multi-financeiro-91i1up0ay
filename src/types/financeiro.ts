@@ -127,6 +127,8 @@ export interface ExtratoItem {
   tipo: 'credito' | 'debito'
   status: 'conciliado' | 'pendente' | 'sem_correspondencia' | 'ignorado'
   lancamento_id?: string | null
+  /** true = vinculado pela conciliação AUTOMÁTICA (ao realizar); manual nunca seta */
+  conciliacao_automatica?: boolean
   created_at?: string
 }
 

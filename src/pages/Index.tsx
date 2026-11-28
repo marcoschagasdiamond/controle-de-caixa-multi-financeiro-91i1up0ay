@@ -163,6 +163,20 @@ export default function Index() {
     carregarPainel()
   }, [])
 
+  // PAINEL SOMENTE LEITURA: o status pago/recebido muda em Lançamentos — ao voltar
+  // para o Painel (aba/foco), recarrega do banco para refletir a mudança na hora.
+  useEffect(() => {
+    const revalidar = () => {
+      if (document.visibilityState === 'visible') carregarPainel()
+    }
+    window.addEventListener('focus', revalidar)
+    document.addEventListener('visibilitychange', revalidar)
+    return () => {
+      window.removeEventListener('focus', revalidar)
+      document.removeEventListener('visibilitychange', revalidar)
+    }
+  }, [])
+
   // Se o sistema estiver vazio (nenhum financeiro), redireciona/convida para o onboarding
   const isEmpty = !loading && financeiros.length === 0
 
@@ -786,12 +800,12 @@ export default function Index() {
         </section>
       )}
 
-      {/* CONTAS A PAGAR E A RECEBER: previstos do financeiro/seleção atual, com ação de marcar pago/recebido */}
+      {/* CONTAS A PAGAR E A RECEBER: SOMENTE LEITURA — o status muda só em Lançamentos;
+          recarrega do banco quando a aba/página ganha foco (mudança feita em outra tela) */}
       <ContasPendentes
         lancamentos={lancamentos}
         financeiros={finsAcesso}
         financeiroIdSelecionado={selectedFinId}
-        onAtualizado={carregarPainel}
       />
 
       {/* ALERTAS DE VENCIMENTO: lançamentos previstos atrasados/vencendo e resolvidos em atraso,

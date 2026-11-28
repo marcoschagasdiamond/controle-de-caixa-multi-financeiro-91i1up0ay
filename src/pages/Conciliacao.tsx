@@ -382,10 +382,12 @@ export default function ConciliacaoPage() {
         }
 
         if (match) {
-          // Atualiza o item do extrato e o lançamento
+          // Atualiza o item do extrato e o lançamento (conciliação da tela:
+          // conta como MANUAL — nunca é desfeita pela conciliação automática)
           await FinanceiroService.updateExtratoItem(item.id, {
             status: 'conciliado',
             lancamento_id: match.id,
+            conciliacao_automatica: false,
           })
           await FinanceiroService.updateLancamento(match.id, {
             conciliado: true,
@@ -433,6 +435,7 @@ export default function ConciliacaoPage() {
       await FinanceiroService.updateExtratoItem(extratoItem.id, {
         status: 'conciliado',
         lancamento_id: lancamento.id,
+        conciliacao_automatica: false,
       })
 
       await FinanceiroService.updateLancamento(lancamento.id, {

@@ -1,28 +1,16 @@
-import { useMemo, useState } from 'react'
+import { useMemo } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { useToast } from '@/hooks/use-toast'
 import { Financeiro, Lancamento } from '@/types/financeiro'
 import { formatCurrency, formatDateBR, getTodayISODate } from '@/lib/formatters'
 import { diasEntre } from '@/lib/vencimento'
-import { FinanceiroService } from '@/services/financeiro'
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card'
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog'
-import { Button } from '@/components/ui/button'
-import { CheckCircle2, FileText } from 'lucide-react'
+import { Badge } from '@/components/ui/badge'
+import { CheckCircle2, Clock, FileText } from 'lucide-react'
 
 interface ContasPendentesProps {
   lancamentos: Lancamento[]
   financeiros: Financeiro[]
   financeiroIdSelecionado: string
-  /** Recarrega os dados do Painel após marcar pago/recebido */
-  onAtualizado: () => void
 }
 
 interface ItemConta {
@@ -37,22 +25,20 @@ interface ItemConta {
 export const vencimentoDe = (l: Lancamento) => l.data_vencimento || l.data
 
 /**
- * Tabela "Contas a Pagar e a Receber" do Painel: lançamentos previstos,
- * ordenados por vencimento mais próximo; vencidos no topo em vermelho.
- * Ação "marcar pago/recebido" torna o lançamento realizado com a data de hoje,
- * preservando a data_vencimento original (histórico de atraso dos alertas).
+ * Tabela "Contas a Pagar e a Receber" do Painel — SOMENTE LEITURA.
+ * O status pago/recebido muda APENAS na página de Lançamentos (badge clicável);
+ * aqui só se reflete o que muda lá (o Painel recarrega ao ganhar foco).
+ * Previstos primeiro, ordenados por vencimento mais próximo, vencidos no topo
+ * em vermelho; realizados recentes (últimos 60 dias) aparecem depois com o
+ * badge verde de Pago/Recebido.
  */
 export function ContasPendentes({
   lancamentos,
   financeiros,
   financeiroIdSelecionado,
-  onAtualizado,
 }: ContasPendentesProps) {
   const navigate = useNavigate()
-  const { toast } = useToast()
   const hoje = getTodayISODate()
-  const [itemConfirmar, setItemConfirmar] = useState<ItemConta | null>(null)
-  const [marcando, setMarcando] = useState(false)
 
   const nomeFinanceiros = useMemo(
     () => new Map(financeiros.map((f) => [f.id, f.nome])),
@@ -61,61 +47,46 @@ export function ContasPendentes({
 
   const itens = useMemo<ItemConta[]>(() => {
     // Defesa extra além do RLS: só financeiros que o usuário pode acessar
-    const lista = lancamentos
-      .filter((l) => l.status === 'previsto' && nomeFinanceiros.has(l.financeiro_id))
+    const visiveis = lancamentos
+      .filter((l) => nomeFinanceiros.has(l.financeiro_id))
       .filter(
         (l) => financeiroIdSelecionado === 'todos' || l.financeiro_id === financeiroIdSelecionado,
       )
-      .map((l) => {
-        const venc = vencimentoDe(l)
-        return {
-          lancamento: l,
-          nomeFinanceiro: nomeFinanceiros.get(l.financeiro_id) || '',
-          vencimento: venc,
-          faltam: diasEntre(hoje, venc),
-        }
-      })
+
+    const previstos = visiveis
+      .filter((l) => l.status === 'previsto')
+      .map((l) => ({
+        lancamento: l,
+        nomeFinanceiro: nomeFinanceiros.get(l.financeiro_id) || '',
+        vencimento: vencimentoDe(l),
+        faltam: diasEntre(hoje, vencimentoDe(l)),
+      }))
     // Vencidos primeiro (mais antigos no topo), depois os futuros pelo mais próximo
-    lista.sort((a, b) => a.vencimento.localeCompare(b.vencimento))
-    return lista
+    previstos.sort((a, b) => a.vencimento.localeCompare(b.vencimento))
+
+    // Realizados recentes (data de pagamento nos últimos 60 dias), mais recentes primeiro
+    const limite = new Date(hoje)
+    limite.setDate(limite.getDate() - 60)
+    const limiteISO = `${limite.getFullYear()}-${String(limite.getMonth() + 1).padStart(2, '0')}-${String(limite.getDate()).padStart(2, '0')}`
+    const realizados = visiveis
+      .filter((l) => l.status === 'realizado' && l.data >= limiteISO)
+      .map((l) => ({
+        lancamento: l,
+        nomeFinanceiro: nomeFinanceiros.get(l.financeiro_id) || '',
+        vencimento: vencimentoDe(l),
+        faltam: diasEntre(hoje, vencimentoDe(l)),
+      }))
+    realizados.sort((a, b) => b.lancamento.data.localeCompare(a.lancamento.data))
+
+    return [...previstos, ...realizados]
   }, [lancamentos, nomeFinanceiros, financeiroIdSelecionado, hoje])
 
   const totalPagar = itens
-    .filter((i) => i.lancamento.tipo === 'debito')
+    .filter((i) => i.lancamento.tipo === 'debito' && i.lancamento.status === 'previsto')
     .reduce((acc, i) => acc + Number(i.lancamento.valor), 0)
   const totalReceber = itens
-    .filter((i) => i.lancamento.tipo === 'credito')
+    .filter((i) => i.lancamento.tipo === 'credito' && i.lancamento.status === 'previsto')
     .reduce((acc, i) => acc + Number(i.lancamento.valor), 0)
-
-  const confirmarMarcacao = async () => {
-    if (!itemConfirmar) return
-    setMarcando(true)
-    try {
-      // Data de hoje como pagamento/recebimento; data_vencimento original PRESERVADA
-      await FinanceiroService.updateLancamento(itemConfirmar.lancamento.id, {
-        status: 'realizado',
-        data: hoje,
-      })
-      toast({
-        title:
-          itemConfirmar.lancamento.tipo === 'credito'
-            ? 'Recebimento registrado'
-            : 'Pagamento registrado',
-        description: `${itemConfirmar.lancamento.descricao || 'Lançamento'} — vencimento ${formatDateBR(itemConfirmar.vencimento)} preservado no histórico.`,
-      })
-      setItemConfirmar(null)
-      onAtualizado()
-    } catch (err) {
-      console.error('Erro ao marcar pago/recebido:', err)
-      toast({
-        title: 'Erro ao registrar',
-        description: 'Não foi possível atualizar o lançamento. Tente novamente.',
-        variant: 'destructive',
-      })
-    } finally {
-      setMarcando(false)
-    }
-  }
 
   const abrirLancamento = (l: Lancamento) =>
     navigate('/lancamentos', { state: { editarLancamentoId: l.id } })
@@ -140,7 +111,8 @@ export function ContasPendentes({
           <div className="overflow-x-auto">
             <table className="w-full text-xs">
               <caption className="sr-only">
-                Lançamentos previstos a pagar e a receber, ordenados por vencimento
+                Lançamentos a pagar e a receber, ordenados por vencimento — somente leitura; o
+                status muda na página de Lançamentos
               </caption>
               <thead>
                 <tr className="border-b border-[#232B36] text-left text-[10px] uppercase text-gray-500">
@@ -154,13 +126,14 @@ export function ContasPendentes({
                     Valor
                   </th>
                   <th scope="col" className="px-3 py-2 font-semibold">
-                    Ação
+                    Status
                   </th>
                 </tr>
               </thead>
               <tbody>
                 {itens.map(({ lancamento: l, nomeFinanceiro, vencimento, faltam }) => {
-                  const vencido = faltam < 0
+                  const vencido = faltam < 0 && l.status === 'previsto'
+                  const realizado = l.status === 'realizado'
                   return (
                     <tr
                       key={l.id}
@@ -177,13 +150,15 @@ export function ContasPendentes({
                             vencido ? 'text-[#FF5C5C]' : 'text-gray-500'
                           }`}
                         >
-                          {vencido
-                            ? faltam === -1
-                              ? 'venceu há 1 dia'
-                              : `venceu há ${-faltam} dias`
-                            : faltam === 0
-                              ? 'vence hoje'
-                              : `vence em ${faltam} ${faltam === 1 ? 'dia' : 'dias'}`}
+                          {realizado
+                            ? `realizado em ${formatDateBR(l.data)}`
+                            : vencido
+                              ? faltam === -1
+                                ? 'venceu há 1 dia'
+                                : `venceu há ${-faltam} dias`
+                              : faltam === 0
+                                ? 'vence hoje'
+                                : `vence em ${faltam} ${faltam === 1 ? 'dia' : 'dias'}`}
                         </span>
                       </td>
                       <td className="px-3 py-2 min-w-0">
@@ -208,24 +183,24 @@ export function ContasPendentes({
                       >
                         {l.tipo === 'credito' ? '+' : '-'} {formatCurrency(Number(l.valor))}
                       </td>
-                      <td className="px-3 py-2">
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          disabled={marcando}
-                          onClick={() =>
-                            setItemConfirmar({ lancamento: l, nomeFinanceiro, vencimento, faltam })
-                          }
-                          aria-label={
-                            l.tipo === 'credito'
-                              ? `Marcar como recebido: ${l.descricao || 'lançamento'}`
-                              : `Marcar como pago: ${l.descricao || 'lançamento'}`
-                          }
-                          className="h-7 px-2 text-[10px] border-[#00D68F]/40 text-[#00D68F] hover:bg-[#00D68F]/10 hover:text-[#00D68F] cursor-pointer"
-                        >
-                          <CheckCircle2 className="w-3.5 h-3.5 mr-1" />
-                          {l.tipo === 'credito' ? 'Recebido' : 'Pago'}
-                        </Button>
+                      <td className="px-3 py-2 whitespace-nowrap">
+                        {realizado ? (
+                          <Badge
+                            aria-label={l.tipo === 'credito' ? 'Recebido' : 'Pago'}
+                            className="inline-flex items-center gap-1 bg-[#00D68F]/10 text-[#00D68F] border border-[#00D68F]/20 text-[10px] font-semibold"
+                          >
+                            <CheckCircle2 className="w-3 h-3" aria-hidden="true" />
+                            {l.tipo === 'credito' ? 'Recebido' : 'Pago'}
+                          </Badge>
+                        ) : (
+                          <Badge
+                            aria-label={l.tipo === 'credito' ? 'Não recebido' : 'Não pago'}
+                            className="inline-flex items-center gap-1 bg-amber-400/10 text-amber-400 border border-amber-400/20 text-[10px] font-semibold"
+                          >
+                            <Clock className="w-3 h-3" aria-hidden="true" />
+                            {l.tipo === 'credito' ? 'Não recebido' : 'Não pago'}
+                          </Badge>
+                        )}
                       </td>
                     </tr>
                   )
@@ -235,63 +210,6 @@ export function ContasPendentes({
           </div>
         )}
       </CardContent>
-
-      <Dialog
-        open={itemConfirmar !== null}
-        onOpenChange={(open) => {
-          if (!open) setItemConfirmar(null)
-        }}
-      >
-        <DialogContent className="bg-[#141A22] border-[#232B36] text-white max-w-md">
-          <DialogHeader>
-            <DialogTitle className="text-white">
-              {itemConfirmar?.lancamento.tipo === 'credito'
-                ? 'Confirmar recebimento'
-                : 'Confirmar pagamento'}
-            </DialogTitle>
-            <DialogDescription className="text-gray-400 text-sm">
-              {itemConfirmar && (
-                <>
-                  Marcar{' '}
-                  <b className="text-white">
-                    {itemConfirmar.lancamento.descricao || 'sem descrição'}
-                  </b>{' '}
-                  ({formatCurrency(Number(itemConfirmar.lancamento.valor))}) como{' '}
-                  {itemConfirmar.lancamento.tipo === 'credito' ? 'recebido' : 'pago'} hoje (
-                  {formatDateBR(hoje)})?
-                  {itemConfirmar.faltam < 0 && (
-                    <span className="block mt-2 text-[#FACC15] text-xs">
-                      Este lançamento está vencido há {-itemConfirmar.faltam} dia(s) — o vencimento
-                      original ({formatDateBR(itemConfirmar.vencimento)}) será preservado no
-                      histórico de atraso.
-                    </span>
-                  )}
-                </>
-              )}
-            </DialogDescription>
-          </DialogHeader>
-          <DialogFooter className="gap-2">
-            <Button
-              variant="outline"
-              onClick={() => setItemConfirmar(null)}
-              className="border-[#232B36] text-gray-300 hover:text-white hover:bg-[#1E2633] cursor-pointer"
-            >
-              Cancelar
-            </Button>
-            <Button
-              onClick={confirmarMarcacao}
-              disabled={marcando}
-              className="bg-[#00D68F] hover:bg-[#00B97A] text-[#0B0F14] font-bold cursor-pointer"
-            >
-              {marcando
-                ? 'Registrando...'
-                : itemConfirmar?.lancamento.tipo === 'credito'
-                  ? 'Confirmar recebimento'
-                  : 'Confirmar pagamento'}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
     </Card>
   )
 }

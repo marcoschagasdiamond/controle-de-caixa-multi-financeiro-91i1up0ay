@@ -50,6 +50,7 @@ import { cn } from '@/lib/utils'
 import { useToast } from '@/hooks/use-toast'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { baixarCSV, valorCSV } from '@/lib/csv'
+import { conciliarAoRealizar, reverterConciliacaoAutomatica } from '@/lib/conciliacaoAuto'
 import { useAcessoFinanceiros } from '@/hooks/use-acesso-financeiros'
 import { useAuth } from '@/hooks/use-auth'
 import { dataUltimaParcela, mesPorExtenso } from '@/lib/recorrentes'
@@ -194,37 +195,85 @@ export default function LancamentosPage() {
   // Status alterna na própria lista (clique no badge): previsto <-> realizado.
   // O RLS recusa membro sem acesso — o badge clicável só aparece com acesso.
   const [idSalvandoStatus, setIdSalvandoStatus] = useState<string | null>(null)
-  const alternarStatus = useCallback(async (l: Lancamento) => {
-    const novoStatus = l.status === 'realizado' ? 'previsto' : 'realizado'
-    setIdSalvandoStatus(l.id)
-    try {
-      // Regra existente do sistema: marcar realizado usa a data de HOJE,
-      // sem tocar no vencimento original (mantém o histórico de atraso).
-      const payload: Partial<Lancamento> =
-        novoStatus === 'realizado' && l.data !== getTodayISODate()
-          ? { status: novoStatus, data: getTodayISODate() }
-          : { status: novoStatus }
-      const atualizado = await FinanceiroService.updateLancamento(l.id, payload)
-      setLancamentos((prev) => prev.map((x) => (x.id === l.id ? { ...x, ...atualizado } : x)))
-      toast({
-        title:
-          novoStatus === 'realizado' ? 'Recebimento/pagamento confirmado' : 'Voltou para previsto',
-        description:
-          novoStatus === 'realizado'
-            ? 'O valor entra no saldo atual do extrato.'
-            : 'O valor sai do saldo atual (não realizado).',
-        duration: 2000,
-      })
-    } catch (err: any) {
-      toast({
-        variant: 'destructive',
-        title: 'Erro ao alternar status',
-        description: err.message,
-      })
-    } finally {
-      setIdSalvandoStatus(null)
-    }
-  }, [])
+  const alternarStatus = useCallback(
+    async (l: Lancamento) => {
+      const novoStatus = l.status === 'realizado' ? 'previsto' : 'realizado'
+      setIdSalvandoStatus(l.id)
+      try {
+        // Regra existente do sistema: marcar realizado usa a data de HOJE,
+        // sem tocar no vencimento original (mantém o histórico de atraso).
+        const payload: Partial<Lancamento> =
+          novoStatus === 'realizado' && l.data !== getTodayISODate()
+            ? { status: novoStatus, data: getTodayISODate() }
+            : { status: novoStatus }
+        const atualizado = await FinanceiroService.updateLancamento(l.id, payload)
+        let lancamentoFinal: Lancamento = { ...l, ...atualizado }
+        setLancamentos((prev) => prev.map((x) => (x.id === l.id ? lancamentoFinal : x)))
+        toast({
+          title:
+            novoStatus === 'realizado'
+              ? 'Recebimento/pagamento confirmado'
+              : 'Voltou para previsto',
+          description:
+            novoStatus === 'realizado'
+              ? 'O valor entra no saldo atual do extrato.'
+              : 'O valor sai do saldo atual (não realizado).',
+          duration: 2000,
+        })
+
+        // CONCILIAÇÃO AUTOMÁTICA: roda em qualquer caminho que muda o status.
+        // Realizado hoje → procura par exato no extrato pendente da mesma conta;
+        // voltar para previsto → desfaz a conciliação automática (a manual fica).
+        try {
+          if (novoStatus === 'realizado') {
+            const res = await conciliarAoRealizar(lancamentoFinal)
+            if (res.tipo === 'conciliado') {
+              lancamentoFinal = {
+                ...lancamentoFinal,
+                conciliado: true,
+                extrato_item_id: res.item.id,
+              }
+              setLancamentos((prev) => prev.map((x) => (x.id === l.id ? lancamentoFinal : x)))
+              toast({
+                title: 'Conciliado automaticamente com o extrato',
+                description: `Item do extrato de ${formatDateBR(res.item.data)}${
+                  res.item.descricao ? ` — "${res.item.descricao}"` : ''
+                } vinculado a este lançamento.`,
+                duration: 5000,
+              })
+            } else if (res.tipo === 'multiplos') {
+              toast({
+                title: `Conciliação manual necessária (${res.quantidade} itens compatíveis)`,
+                description:
+                  'Há mais de um item igual no extrato desta conta na janela de datas. Escolha o par certo na tela de Conciliação.',
+                duration: 6000,
+              })
+            }
+          } else if (l.status === 'realizado') {
+            await reverterConciliacaoAutomatica(l.id)
+          }
+        } catch (errConc: any) {
+          // Falha na conciliação não desfaz a mudança de status — só avisa
+          console.error('Erro na conciliação automática:', errConc)
+          toast({
+            variant: 'destructive',
+            title: 'Não foi possível conciliar automaticamente',
+            description: errConc.message,
+            duration: 5000,
+          })
+        }
+      } catch (err: any) {
+        toast({
+          variant: 'destructive',
+          title: 'Erro ao alternar status',
+          description: err.message,
+        })
+      } finally {
+        setIdSalvandoStatus(null)
+      }
+    },
+    [lancamentos],
+  )
 
   // Pré-selecionar o primeiro financeiro acessível caso não haja seleção
   useEffect(() => {
@@ -432,6 +481,34 @@ export default function LancamentosPage() {
     })
   }
 
+  // CONCILIAÇÃO AUTOMÁTICA no caminho do formulário (criação/edição): usa o
+  // lançamento JÁ PERSISTIDO (com a data de baixa aplicada pelo banco/serviço).
+  const conciliarAposSalvar = useCallback(async (lancamento: Lancamento) => {
+    const res = await conciliarAoRealizar(lancamento)
+    if (res.tipo === 'conciliado') {
+      setLancamentos((prev) =>
+        prev.map((x) =>
+          x.id === lancamento.id ? { ...x, conciliado: true, extrato_item_id: res.item.id } : x,
+        ),
+      )
+      toast({
+        title: 'Conciliado automaticamente com o extrato',
+        description: `Item do extrato de ${formatDateBR(res.item.data)}${
+          res.item.descricao ? ` — "${res.item.descricao}"` : ''
+        } vinculado a este lançamento.`,
+        duration: 5000,
+      })
+    } else if (res.tipo === 'multiplos') {
+      toast({
+        title: `Conciliação manual necessária (${res.quantidade} itens compatíveis)`,
+        description:
+          'Há mais de um item igual no extrato desta conta na janela de datas. Escolha o par certo na tela de Conciliação.',
+        duration: 6000,
+      })
+    }
+    return res
+  }, [])
+
   // Salvar lançamento (criação ou edição do registro existente)
   const handleSalvarLancamento = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -519,6 +596,29 @@ export default function LancamentosPage() {
           conciliado: original ? original.conciliado : false,
           extrato_item_id: original ? (original.extrato_item_id ?? null) : null,
         })
+
+        // Mudança de status pela edição: mesma regra do clique no badge.
+        const virouRealizado =
+          !!original && original.status !== 'realizado' && statusLancamento === 'realizado'
+        const voltouPrevisto =
+          !!original && original.status === 'realizado' && statusLancamento !== 'realizado'
+        try {
+          if (virouRealizado) {
+            const salvo = await FinanceiroService.getLancamentoPorId(editandoId)
+            if (salvo) await conciliarAposSalvar(salvo)
+          } else if (voltouPrevisto) {
+            await reverterConciliacaoAutomatica(editandoId)
+          }
+        } catch (errConc: any) {
+          console.error('Erro na conciliação automática:', errConc)
+          toast({
+            variant: 'destructive',
+            title: 'Não foi possível conciliar automaticamente',
+            description: errConc.message,
+            duration: 5000,
+          })
+        }
+
         toast({
           title: 'Lançamento atualizado com sucesso!',
           description: `${tipoLancamento === 'credito' ? 'Entrada' : 'Saída'} de ${formatCurrency(
@@ -532,7 +632,7 @@ export default function LancamentosPage() {
         return
       }
 
-      await FinanceiroService.createLancamento({
+      const criado = await FinanceiroService.createLancamento({
         financeiro_id: selectedFinId,
         conta_id: selectedContaId,
         plano_conta_id: selectedPlanoId,
@@ -547,6 +647,21 @@ export default function LancamentosPage() {
         observacao: observacao.trim() || null,
         conciliado: false,
       })
+
+      // Lançamento JÁ CRIADO como realizado hoje → conciliação automática também vale aqui
+      if (statusLancamento === 'realizado' && criado) {
+        try {
+          await conciliarAposSalvar(criado)
+        } catch (errConc: any) {
+          console.error('Erro na conciliação automática:', errConc)
+          toast({
+            variant: 'destructive',
+            title: 'Não foi possível conciliar automaticamente',
+            description: errConc.message,
+            duration: 5000,
+          })
+        }
+      }
 
       // RECORRÊNCIA: cria a programação (mensal contínua ou parcelada) além do lançamento atual.
       // O lançamento salvo acima é a 1ª ocorrência; as futuras aparecem no Fluxo de Caixa

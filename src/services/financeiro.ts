@@ -387,6 +387,16 @@ export const FinanceiroService = {
     return data as Lancamento
   },
 
+  async getLancamentoPorId(id: string): Promise<Lancamento | null> {
+    const { data, error } = await supabase
+      .from('lancamentos')
+      .select('*')
+      .eq('id', id)
+      .maybeSingle()
+    if (error) throw error
+    return (data as Lancamento) || null
+  },
+
   async deleteLancamento(id: string): Promise<void> {
     const { error } = await supabase.from('lancamentos').delete().eq('id', id)
     if (error) throw error
