@@ -228,6 +228,80 @@ export interface FechamentoFinanceiroView {
   a_pagar_previsto: number
 }
 
+// ==== BUSCAS SALVAS (chips da busca dos Lançamentos) ====
+// Uma busca salva é POR USUÁRIO: guarda o texto multi-palavra + os filtros
+// (financeiro, tipo, status, conta, período). Clicar no chip refaz tudo.
+export interface BuscaSalva {
+  id: string
+  user_id: string
+  nome: string
+  termo: string
+  filtro_financeiro_id?: string | null
+  filtro_tipo: 'todos' | 'credito' | 'debito'
+  filtro_status: 'todos' | 'previsto' | 'realizado'
+  filtro_conta_id?: string | null
+  filtro_data_inicio?: string | null
+  filtro_data_fim?: string | null
+  created_at?: string
+}
+
+// ==== PASTAS DE RELATÓRIOS ====
+// Agrupa relatórios salvos (ex.: "Frota", "Manutenção 2026"). Por usuário.
+export interface PastaRelatorio {
+  id: string
+  user_id: string
+  nome: string
+  created_at?: string
+}
+
+// Relatório salvo dentro de uma pasta.
+// - modo 'vivo': guarda só os FILTROS; ao abrir, refaz a busca com dados atuais.
+// - modo 'congelado': guarda o SNAPSHOT do dia (linhas + totais + texto dos
+//   filtros) e nunca muda, mesmo que os lançamentos mudem depois.
+export interface RelatorioSalvo {
+  id: string
+  user_id: string
+  pasta_id?: string | null
+  nome: string
+  modo: 'vivo' | 'congelado'
+  financeiro_id?: string | null
+  termo: string
+  filtro_tipo: 'todos' | 'credito' | 'debito'
+  filtro_status: 'todos' | 'previsto' | 'realizado'
+  filtro_conta_id?: string | null
+  filtro_data_inicio?: string | null
+  filtro_data_fim?: string | null
+  filtros_texto?: string | null
+  total_creditos?: number | null
+  total_debitos?: number | null
+  total_saldo?: number | null
+  snapshot?: RelatorioSnapshot | null
+  created_at?: string
+}
+
+// Linha do snapshot de um relatório congelado (dados do dia da gravação)
+export interface RelatorioSnapshotLinha {
+  data: string
+  descricao: string
+  financeiro: string
+  conta: string
+  plano: string
+  tipo: 'credito' | 'debito'
+  valor: number
+  status: 'previsto' | 'realizado'
+  contraparte: string
+  documento: string
+  observacao: string
+}
+
+export interface RelatorioSnapshot {
+  gerado_em: string // ISO do momento da gravação
+  linhas: RelatorioSnapshotLinha[]
+  creditos: number
+  debitos: number
+  saldo: number
+}
+
 // ==== EQUIPE ====
 // Membro da equipe: acesso concedido a financeiros (empresas) do dono.
 // O master é o dono dos financeiros (user_id = financeiro.user_id).

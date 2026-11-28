@@ -51,6 +51,26 @@ import { useToast } from '@/hooks/use-toast'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { baixarCSV, valorCSV } from '@/lib/csv'
 import { conciliarAoRealizar, reverterConciliacaoAutomatica } from '@/lib/conciliacaoAuto'
+import {
+  removerAcentos,
+  normalizarParaBusca,
+  matchBuscaMultiPalavra,
+  FILTRO_BUSCA_PADRAO,
+  tipoFiltroBusca,
+  type FiltroBusca,
+} from '@/lib/buscaTexto'
+import {
+  gerarLinhaRelatorioBusca,
+  baixarCSVRelatorioBusca,
+  imprimirRelatorioBusca,
+  carregarChipsBusca,
+  salvarChipBusca,
+  renomearChipBusca,
+  excluirChipBusca,
+  salvarRelatorioSalvo,
+  listarPastasRelatorios,
+  type ChipBusca,
+} from '@/lib/relatorioBusca'
 import { useAcessoFinanceiros } from '@/hooks/use-acesso-financeiros'
 import { useAuth } from '@/hooks/use-auth'
 import { dataUltimaParcela, mesPorExtenso } from '@/lib/recorrentes'
@@ -145,6 +165,19 @@ export default function LancamentosPage() {
   const [filtroBusca, setFiltroBusca] = useState('')
   const [filtroDataInicio, setFiltroDataInicio] = useState('')
   const [filtroDataFim, setFiltroDataFim] = useState('')
+
+  // ===== BUSCAS SALVAS (chips) e RELATÓRIOS =====
+  const [chips, setChips] = useState<ChipBusca[]>([])
+  const [chipParaExcluir, setChipParaExcluir] = useState<ChipBusca | null>(null)
+  const [chipRenomear, setChipRenomear] = useState<ChipBusca | null>(null)
+  const [nomeChip, setNomeChip] = useState('')
+  const [relatorioAberto, setRelatorioAberto] = useState(false)
+  const [pastasRelatorios, setPastasRelatorios] = useState<{ id: string; nome: string }[]>([])
+  const [salvarRelatorioOpen, setSalvarRelatorioOpen] = useState(false)
+  const [nomeRelatorioSalvar, setNomeRelatorioSalvar] = useState('')
+  const [pastaRelatorioSalvar, setPastaRelatorioSalvar] = useState('')
+  const [modoRelatorioSalvar, setModoRelatorioSalvar] = useState<'vivo' | 'congelado'>('vivo')
+  const [salvandoRelatorio, setSalvandoRelatorio] = useState(false)
 
   // Financeiros visíveis ao usuário logado (master = todos; membro = só liberados)
   const { financeiros: finsAcesso } = useAcessoFinanceiros()
@@ -772,15 +805,10 @@ export default function LancamentosPage() {
       if (filtroStatus !== 'todos' && l.status !== filtroStatus) return false
       if (filtroDataInicio && l.data < filtroDataInicio) return false
       if (filtroDataFim && l.data > filtroDataFim) return false
-      if (filtroBusca) {
-        const query = filtroBusca.toLowerCase()
-        const desc = l.descricao.toLowerCase()
-        const contra = (l.contraparte || '').toLowerCase()
-        const doc = (l.documento || '').toLowerCase()
-        if (!desc.includes(query) && !contra.includes(query) && !doc.includes(query)) {
-          return false
-        }
-      }
+      // BUSCA MULTI-PALAVRA, SEM ACENTO E SEM MAIÚSCULA: TODAS as palavras
+      // precisam aparecer, em QUALQUER campo de texto (descrição, contraparte,
+      // documento, observação) — não precisam estar no mesmo campo.
+      if (filtroBusca && !matchBuscaMultiPalavra(l, filtroBusca)) return false
       return true
     })
   }, [
@@ -870,6 +898,183 @@ export default function LancamentosPage() {
       linhas,
     )
   }
+
+  // ===== CHIPS DE BUSCAS SALVAS =====
+  const [chipsCarregados, setChipsCarregados] = useState(false)
+  const [chipNovoNome, setChipNovoNome] = useState('')
+  const [chipSalvandoOpen, setChipSalvandoOpen] = useState(false)
+  useEffect(() => {
+    if (chipsCarregados) return
+    setChipsCarregados(true)
+    carregarChipsBusca()
+      .then(setChips)
+      .catch(() => {
+        /* silencioso: chips são opcional */
+      })
+  }, [chipsCarregados])
+
+  const filtroAtual: FiltroBusca = {
+    termo: filtroBusca,
+    financeiroId: selectedFinId,
+    tipo: filtroTipo,
+    status: filtroStatus,
+    contaId: filtroConta,
+    dataInicio: filtroDataInicio,
+    dataFim: filtroDataFim,
+  }
+
+  const aplicarFiltroBusca = useCallback((f: FiltroBusca) => {
+    setFiltroBusca(f.termo || '')
+    if (f.financeiroId) setSelectedFinId(f.financeiroId)
+    setFiltroTipo(tipoFiltroBusca(f.tipo))
+    setFiltroStatus(tipoFiltroBusca(f.status))
+    setFiltroConta(f.contaId || 'todas')
+    setFiltroDataInicio(f.dataInicio || '')
+    setFiltroDataFim(f.dataFim || '')
+  }, [])
+
+  // Abre um relatório VIVO salvo (deep link do Painel de Relatórios)
+  const abrirFiltroBusca = useCallback(
+    (f: FiltroBusca) => {
+      aplicarFiltroBusca(f)
+      // scroll suave até a listagem
+      window.setTimeout(() => {
+        document.getElementById('listagem-lancamentos')?.scrollIntoView({ behavior: 'smooth' })
+      }, 120)
+    },
+    [aplicarFiltroBusca],
+  )
+
+  // Aplica automaticamente quando chega um deep link de relatório vivo
+  // (/relatorios → /lancamentos com state.abrirRelatorio)
+  const locationStateFiltro = (location.state as { abrirRelatorio?: FiltroBusca } | null)
+    ?.abrirRelatorio
+  useEffect(() => {
+    if (locationStateFiltro) {
+      aplicarFiltroBusca(locationStateFiltro)
+      // limpa o state para F5 não reaplicar
+      navigate(location.pathname, { replace: true, state: null })
+    }
+  }, [locationStateFiltro, aplicarFiltroBusca, navigate, location.pathname])
+
+  const salvarChipAtual = async () => {
+    if (!chipNovoNome.trim()) return
+    try {
+      const chip = await salvarChipBusca(chipNovoNome.trim(), filtroAtual)
+      setChips((prev) => [...prev, chip])
+      setChipNovoNome('')
+      setChipSalvandoOpen(false)
+      toast({ title: 'Busca salva', description: `Chip "${chip.nome}" criado.` })
+    } catch (err: any) {
+      toast({ variant: 'destructive', title: 'Erro ao salvar chip', description: err.message })
+    }
+  }
+
+  const renomearChipAtual = async () => {
+    if (!chipRenomear || !chipNovoNome.trim()) return
+    try {
+      await renomearChipBusca(chipRenomear.id, chipNovoNome.trim())
+      setChips((prev) =>
+        prev.map((c) => (c.id === chipRenomear.id ? { ...c, nome: chipNovoNome.trim() } : c)),
+      )
+      setChipRenomear(null)
+      setChipNovoNome('')
+      toast({ title: 'Chip renomeado' })
+    } catch (err: any) {
+      toast({ variant: 'destructive', title: 'Erro ao renomear chip', description: err.message })
+    }
+  }
+
+  const excluirChipAtual = async () => {
+    if (!chipParaExcluir) return
+    try {
+      await excluirChipBusca(chipParaExcluir.id)
+      setChips((prev) => prev.filter((c) => c.id !== chipParaExcluir.id))
+      setChipParaExcluir(null)
+      toast({ title: 'Chip excluído' })
+    } catch (err: any) {
+      toast({ variant: 'destructive', title: 'Erro ao excluir chip', description: err.message })
+    }
+  }
+
+  // ===== RELATÓRIO DA BUSCA =====
+  const gerarRelatorio = () => {
+    if (lancamentosFiltrados.length === 0) {
+      toast({
+        variant: 'destructive',
+        title: 'Nada para relatar',
+        description: 'Nenhum lançamento corresponde aos filtros atuais.',
+      })
+      return
+    }
+    setRelatorioAberto(true)
+  }
+
+  const contextoRelatorio = useMemo(
+    () => ({
+      lancamentos: lancamentosFiltrados,
+      financeiros,
+      contas,
+      planos,
+      filtro: filtroAtual,
+      nomeFinanceiro:
+        financeiros.find((f) => f.id === selectedFinId)?.nome ||
+        (selectedFinId ? '' : 'Todas as empresas'),
+    }),
+    [
+      lancamentosFiltrados,
+      financeiros,
+      contas,
+      planos,
+      selectedFinId,
+      filtroBusca,
+      filtroTipo,
+      filtroStatus,
+      filtroConta,
+      filtroDataInicio,
+      filtroDataFim,
+    ],
+  )
+
+  const salvarRelatorioNaPasta = async () => {
+    if (!nomeRelatorioSalvar.trim() || !pastaRelatorioSalvar) return
+    setSalvandoRelatorio(true)
+    try {
+      await salvarRelatorioSalvo({
+        pastaId: pastaRelatorioSalvar,
+        nome: nomeRelatorioSalvar.trim(),
+        modo: modoRelatorioSalvar,
+        filtro: filtroAtual,
+        lancamentos: lancamentosFiltrados,
+        contas,
+        planos,
+      })
+      setSalvarRelatorioOpen(false)
+      setNomeRelatorioSalvar('')
+      toast({
+        title:
+          modoRelatorioSalvar === 'congelado'
+            ? 'Relatório congelado salvo'
+            : 'Relatório vivo salvo',
+        description: 'Veja em Relatórios no menu.',
+      })
+      // Pastas podem ter sido criadas na outra tela; invalida o cache
+      queryClient?.invalidateQueries({ queryKey: ['pastas-relatorios'] })
+    } catch (err: any) {
+      toast({ variant: 'destructive', title: 'Erro ao salvar relatório', description: err.message })
+    } finally {
+      setSalvandoRelatorio(false)
+    }
+  }
+
+  // Carrega pastas ao abrir o diálogo de salvar relatório
+  useEffect(() => {
+    if (salvarRelatorioOpen) {
+      listarPastasRelatorios()
+        .then(setPastasRelatorios)
+        .catch(() => toast({ variant: 'destructive', title: 'Erro ao carregar pastas' }))
+    }
+  }, [salvarRelatorioOpen])
 
   // Se não houver nenhum financeiro, orienta para o Onboarding
   if (!loading && financeiros.length === 0) {

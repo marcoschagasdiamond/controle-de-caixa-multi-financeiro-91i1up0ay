@@ -22,6 +22,7 @@ import {
   GitCompareArrows,
   UserSearch,
   BarChart3,
+  FolderOpen,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
@@ -78,6 +79,7 @@ export default function Layout() {
     { to: '/comparativo-anual', label: 'Comparativo Anual', icon: GitCompareArrows },
     { to: '/dre', label: 'DRE', icon: BarChart3 },
     { to: '/extrato-favorecido', label: 'Extrato por Favorecido', icon: UserSearch },
+    { to: '/relatorios', label: 'Relatórios', icon: FolderOpen },
     { to: '/configuracoes', label: 'Configurações', icon: Settings },
   ]
 
