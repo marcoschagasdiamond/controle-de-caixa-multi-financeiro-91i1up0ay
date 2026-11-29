@@ -255,10 +255,18 @@ export interface RecebivelSemData {
   // Data prevista de recebimento (opcional): alimenta os Alertas de vencimento
   data_prevista?: string | null
   plano_conta_id?: string | null
-  status: 'pendente' | 'convertido'
+  status: 'pendente' | 'convertido' | 'encerrado_por_acordo'
   lancamento_id?: string | null
   // Recorrência mensal: nº de ocorrências desejado (1ª = o próprio registro)
   recorrencia_meses?: number | null
+  // CONTRATOS A PAGAR (tipo = 'pagar'): acordos sem data definida, parcelados,
+  // com condição de extinção (ex.: "se vender outro carro, cessa o depósito").
+  tipo: 'receber' | 'pagar'
+  valor_parcela?: number | null // valor de cada parcela (cálculo mútuo com o total)
+  parcelas_pagas?: number | null // contador de parcelas pagas (0..total_parcelas)
+  condicao_extincao?: string | null // texto livre: quando o acordo deixa de valer
+  encerrado_em?: string | null // quando status = 'encerrado_por_acordo'
+  encerrado_motivo?: string | null
   created_at?: string
   updated_at?: string
 }

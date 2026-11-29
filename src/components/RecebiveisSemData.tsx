@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useToast } from '@/hooks/use-toast'
 import { FinanceiroService } from '@/services/financeiro'
 import { Financeiro, PlanoConta, RecebivelOcorrencia, RecebivelSemData } from '@/types/financeiro'
+import { useRevalidacaoPeriodica } from '@/hooks/use-revalidacao-periodica'
 import { formatCurrency, formatDateBR, getTodayISODate } from '@/lib/formatters'
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
@@ -46,6 +47,8 @@ import {
   Download,
   CheckCircle2,
   AlertTriangle,
+  Landmark,
+  FileText,
 } from 'lucide-react'
 
 // Rótulos do "status do gatilho" (sem data definida)
@@ -68,6 +71,26 @@ export const iconeGatilho = (r: RecebivelSemData) =>
   ) : (
     <MoreHorizontal className="w-3 h-3 text-amber-400 flex-shrink-0" aria-hidden="true" />
   )
+
+// CONTRATOS A PAGAR: parcela de cálculo mútuo (total + nº → parcela;
+// total + parcela → nº). Valores em string mascarada (pt-BR, "1.234,56").
+const calcularParcelaMutuo = (
+  totalStr: string,
+  nStr: string,
+  parcelaStr: string,
+): { total: string; parcelas: string; parcela: string } => {
+  const total = parseValorBR(totalStr)
+  const n = nStr ? parseInt(nStr, 10) : NaN
+  const parcela = parseValorBR(parcelaStr)
+  if (!isNaN(total) && total > 0 && !isNaN(n) && n >= 1) {
+    return { total: totalStr, parcelas: nStr, parcela: numeroParaMoedaInput(total / n) }
+  }
+  if (!isNaN(total) && total > 0 && !isNaN(parcela) && parcela > 0) {
+    const nSugerido = Math.max(1, Math.ceil(total / parcela))
+    return { total: totalStr, parcelas: String(nSugerido), parcela: parcelaStr }
+  }
+  return { total: totalStr, parcelas: nStr, parcela: parcelaStr }
+}
 
 interface Props {
   financeiros: Financeiro[]
@@ -111,6 +134,15 @@ export function RecebiveisSemData({
   const [recorrenciaMeses, setRecorrenciaMeses] = useState('')
   const [selectedPlanoId, setSelectedPlanoId] = useState('')
 
+  // CONTRATOS A PAGAR (tipo = 'pagar'): tipo ativo do formulário, parcela de
+  // cálculo mútuo, condição de extinção e encerramento por acordo.
+  const [tipoForm, setTipoForm] = useState<'receber' | 'pagar'>('receber')
+  const [valorParcelaStr, setValorParcelaStr] = useState('')
+  const [condicaoExtincao, setCondicaoExtincao] = useState('')
+  const [encerrando, setEncerrando] = useState<{ id: string; desc: string } | null>(null)
+  const [encerrandoMotivo, setEncerrandoMotivo] = useState('')
+  const [encerrandoSaving, setEncerrandoSaving] = useState(false)
+
   // FILTROS DA LISTA (estado local, sem persistência)
   const [filtroTexto, setFiltroTexto] = useState('')
   const [filtroValorMin, setFiltroValorMin] = useState('')
@@ -141,7 +173,7 @@ export function RecebiveisSemData({
     } catch (err: any) {
       toast({
         variant: 'destructive',
-        title: 'Erro ao carregar recebíveis sem data',
+        title: 'Erro ao carregar contratos sem data',
         description: err.message,
       })
     } finally {
@@ -153,6 +185,16 @@ export function RecebiveisSemData({
     carregar()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
+
+  // Revalidação multiusuário (mesmo padrão das outras telas de dados):
+  // foco na janela / volta de aba + intervalo de ~45s chamando o MESMO carregar.
+  useRevalidacaoPeriodica(
+    () => {
+      carregar()
+      carregarOcorrencias()
+    },
+    { podeExecutar: () => !saving && !editandoId && !encerrando && !importOpen },
+  )
 
   // Ocorrências mensais dos recorrentes: alimentam a lista de pendentes
   const carregarOcorrencias = async () => {
@@ -209,12 +251,15 @@ export function RecebiveisSemData({
     setGatilhoOutro('')
     setStatusGatilho('aguardando_despacho')
     setSelectedPlanoId('')
+    setValorParcelaStr('')
+    setCondicaoExtincao('')
     setEditandoId(null)
   }
 
   // Inicia a edição: carrega o recebível no formulário e rola até ele
   const iniciarEdicao = (r: RecebivelSemData) => {
     setEditandoId(r.id)
+    setTipoForm(r.tipo === 'pagar' ? 'pagar' : 'receber')
     setSelectedFinId(r.financeiro_id)
     setDescricao(r.descricao)
     setValorTotal(numeroParaMoedaInput(r.valor_total))
@@ -226,6 +271,8 @@ export function RecebiveisSemData({
     setDataPrevista(r.data_prevista || '')
     setRecorrenciaMeses(r.recorrencia_meses ? String(r.recorrencia_meses) : '')
     setSelectedPlanoId(r.plano_conta_id || '')
+    setValorParcelaStr(r.valor_parcela != null ? numeroParaMoedaInput(r.valor_parcela) : '')
+    setCondicaoExtincao(r.condicao_extincao || '')
     setFormError(null)
     // O contêiner de rolagem é o <main> do Layout: scrollIntoView rola os
     // ancestrais roláveis até o formulário (reduzido se preferência ativa).
@@ -278,6 +325,27 @@ export function RecebiveisSemData({
         'Recorrência mensal exige a data prevista da 1ª ocorrência: informe-a para gerar as seguintes (+1 mês).',
       )
       return
+    }
+    // Contratos A PAGAR: parcela de cálculo mútuo e condição de extinção.
+    // O cálculo mútuo já sugere o campo que falta; aqui só garantimos que
+    // total × nº de parcelas fecha com o valor da parcela informado.
+    let parcelaAplicada: number | null = null
+    if (tipoForm === 'pagar') {
+      const nP = numParcelas ? parseInt(numParcelas, 10) : 0
+      const parcela = parseValorBR(valorParcelaStr)
+      if (nP >= 2) {
+        if (isNaN(parcela) || parcela <= 0) {
+          setFormError('Informe o valor da parcela (maior que zero).')
+          return
+        }
+        if (Math.round(parcela * nP * 100) !== Math.round(v * 100)) {
+          setFormError(
+            'O cálculo total × parcela não fechou: ajuste os campos (o sistema sugere o valor faltante).',
+          )
+          return
+        }
+        parcelaAplicada = parcela
+      }
     }
 
     // +1 mês por ocorrência (mesmo dia). Dia 29/30/31 cai no último dia do mês
@@ -555,14 +623,73 @@ export function RecebiveisSemData({
                 <Inbox className="w-5 h-5 text-amber-400" aria-hidden="true" />
                 {editandoId
                   ? `Editando: ${
-                      recebiveis.find((r) => r.id === editandoId)?.descricao || 'recebível'
+                      recebiveis.find((r) => r.id === editandoId)?.descricao || 'contrato'
                     }`
-                  : 'Recebíveis sem Data (Contratos a Receber)'}
+                  : 'Contratos sem Data'}
               </CardTitle>
               <div className="flex items-center gap-2 flex-wrap">
                 <span className="text-[11px] text-gray-500 uppercase tracking-wide font-semibold">
                   Fora da projeção de caixa
                 </span>
+                {/* SELETOR DO TIPO DO CONTRATO: A Receber (original) / A Pagar */}
+                {!editandoId ? (
+                  <div
+                    className="flex items-center gap-1"
+                    role="group"
+                    aria-label="Tipo do contrato"
+                  >
+                    <Button
+                      type="button"
+                      size="sm"
+                      aria-pressed={tipoForm === 'receber'}
+                      onClick={() => setTipoForm('receber')}
+                      className={cn(
+                        'text-xs font-bold cursor-pointer',
+                        tipoForm === 'receber'
+                          ? 'bg-[#00D68F] hover:bg-[#00B97A] text-[#0B0F14]'
+                          : 'border border-[#232B36] bg-transparent text-gray-400 hover:text-white hover:bg-[#1E2633]',
+                      )}
+                    >
+                      <Inbox className="w-3.5 h-3.5 mr-1" aria-hidden="true" />
+                      A Receber
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      aria-pressed={tipoForm === 'pagar'}
+                      onClick={() => setTipoForm('pagar')}
+                      className={cn(
+                        'text-xs font-bold cursor-pointer',
+                        tipoForm === 'pagar'
+                          ? 'bg-[#FF5C5C] hover:bg-[#E04B4B] text-[#0B0F14]'
+                          : 'border border-[#232B36] bg-transparent text-gray-400 hover:text-white hover:bg-[#1E2633]',
+                      )}
+                    >
+                      <Landmark className="w-3.5 h-3.5 mr-1" aria-hidden="true" />
+                      A Pagar
+                    </Button>
+                  </div>
+                ) : (
+                  (() => {
+                    const tipoEdicao =
+                      recebiveis.find((r) => r.id === editandoId)?.tipo === 'pagar'
+                        ? 'pagar'
+                        : 'receber'
+                    return (
+                      <Badge
+                        variant="outline"
+                        className={cn(
+                          'text-[10px] font-bold uppercase tracking-wide py-0.5 px-2',
+                          tipoEdicao === 'pagar'
+                            ? 'border-[#FF5C5C]/60 bg-[#FF5C5C]/10 text-[#FF5C5C]'
+                            : 'border-[#00D68F]/60 bg-[#00D68F]/10 text-[#00D68F]',
+                        )}
+                      >
+                        {tipoEdicao === 'pagar' ? 'A Pagar' : 'A Receber'}
+                      </Badge>
+                    )
+                  })()
+                )}
                 {editandoId ? (
                   <Button
                     type="button"
@@ -682,7 +809,10 @@ export function RecebiveisSemData({
                     id="rec-parcelas"
                     name="parcelas"
                     value={numParcelas}
-                    onValueChange={setNumParcelas}
+                    onValueChange={(v) => {
+                      setNumParcelas(v)
+                      if (tipoForm === 'pagar') setParcelaEditada('numero')
+                    }}
                     placeholder="Vazio = pagamento único"
                     className="bg-[#0B0F14] border-[#232B36] text-white"
                   />
@@ -692,6 +822,31 @@ export function RecebiveisSemData({
                     </p>
                   )}
                 </div>
+                {tipoForm === 'pagar' && (
+                  <div className="space-y-1.5">
+                    <Label
+                      htmlFor="rec-parcela-valor"
+                      className="text-xs text-gray-300 font-semibold"
+                    >
+                      Valor da parcela (R$)
+                    </Label>
+                    <InputValor
+                      id="rec-parcela-valor"
+                      name="parcela_valor"
+                      value={parcelaValor}
+                      onValueChange={(v) => {
+                        setParcelaValor(v)
+                        setParcelaEditada('valor')
+                      }}
+                      placeholder="0,00"
+                      className="bg-[#0B0F14] border-[#232B36] text-white"
+                    />
+                    <p className="text-[11px] text-gray-500">
+                      Preencha total + nº de parcelas OU total + valor da parcela — o outro campo é
+                      calculado.
+                    </p>
+                  </div>
+                )}
                 <div className="space-y-1.5">
                   <Label htmlFor="rec-fin" className="text-xs text-gray-300 font-semibold">
                     Financeiro (dono do recebível) <span aria-hidden="true">*</span>
@@ -762,7 +917,7 @@ export function RecebiveisSemData({
                   >
                     <option value="">Definir na conversão</option>
                     {planos
-                      .filter((p) => p.tipo === 'receita')
+                      .filter((p) => p.tipo === (tipoForm === 'pagar' ? 'despesa' : 'receita'))
                       .map((p) => (
                         <option key={p.id} value={p.id}>
                           {p.codigo ? `${p.codigo} - ` : ''}
@@ -771,29 +926,51 @@ export function RecebiveisSemData({
                       ))}
                   </select>
                 </div>
-                <div className="space-y-1.5">
-                  <Label htmlFor="rec-meses" className="text-xs text-gray-300 font-semibold">
-                    Repetir mensalmente por (vezes)
-                  </Label>
-                  <InputDigitos
-                    id="rec-meses"
-                    name="recorrencia_meses"
-                    value={recorrenciaMeses}
-                    onValueChange={setRecorrenciaMeses}
-                    placeholder="Ex.: 12 — vazio = não repetir"
-                    className="bg-[#0B0F14] border-[#232B36] text-white"
-                  />
-                  {nRecorrenciaCadastro >= 2 &&
-                    dataPrevista &&
-                    !isNaN(valorNum) &&
-                    valorNum > 0 && (
-                      <p className="text-[11px] text-gray-500">
-                        {nRecorrenciaCadastro} ocorrências mensais de {formatCurrency(valorNum)} — a
-                        1ª em {formatDateBR(dataPrevista)}, as seguintes +1 mês. Cada uma alimenta
-                        os Alertas de vencimento e é recebida separadamente.
-                      </p>
-                    )}
-                </div>
+                {tipoForm !== 'pagar' && (
+                  <div className="space-y-1.5">
+                    <Label htmlFor="rec-meses" className="text-xs text-gray-300 font-semibold">
+                      Repetir mensalmente por (vezes)
+                    </Label>
+                    <InputDigitos
+                      id="rec-meses"
+                      name="recorrencia_meses"
+                      value={recorrenciaMeses}
+                      onValueChange={setRecorrenciaMeses}
+                      placeholder="Ex.: 12 — vazio = não repetir"
+                      className="bg-[#0B0F14] border-[#232B36] text-white"
+                    />
+                    {nRecorrenciaCadastro >= 2 &&
+                      dataPrevista &&
+                      !isNaN(valorNum) &&
+                      valorNum > 0 && (
+                        <p className="text-[11px] text-gray-500">
+                          {nRecorrenciaCadastro} ocorrências mensais de {formatCurrency(valorNum)} —
+                          a 1ª em {formatDateBR(dataPrevista)}, as seguintes +1 mês. Cada uma
+                          alimenta os Alertas de vencimento e é recebida separadamente.
+                        </p>
+                      )}
+                  </div>
+                )}
+                {tipoForm === 'pagar' && (
+                  <div className="space-y-1.5 md:col-span-2">
+                    <Label htmlFor="rec-extincao" className="text-xs text-gray-300 font-semibold">
+                      Condição de extinção (opcional)
+                    </Label>
+                    <Textarea
+                      id="rec-extincao"
+                      name="condicao_extincao"
+                      value={condicaoExtincao}
+                      onChange={(e) => setCondicaoExtincao(e.target.value)}
+                      placeholder="Ex.: Se vender outro carro, cessa o depósito das parcelas."
+                      className="bg-[#0B0F14] border-[#232B36] text-white"
+                      rows={2}
+                    />
+                    <p className="text-[11px] text-gray-500">
+                      Texto livre. Com a condição registrada, use “Encerrar por acordo” na lista
+                      para encerrar sem lançar todas as parcelas.
+                    </p>
+                  </div>
+                )}
                 <div className="space-y-1.5">
                   <Label htmlFor="rec-prevista" className="text-xs text-gray-300 font-semibold">
                     Data prevista da 1ª ocorrência (opcional)
@@ -843,7 +1020,9 @@ export function RecebiveisSemData({
                     ? 'Salvando…'
                     : editandoId
                       ? 'Salvar Alterações'
-                      : 'Registrar Recebível sem Data'}
+                      : tipoForm === 'pagar'
+                        ? 'Registrar Contrato a Pagar'
+                        : 'Registrar Recebível sem Data'}
                 </Button>
                 <p className="text-[11px] text-gray-500">
                   Sem data exigida. Fica fora do caixa projetado até você definir a data.
@@ -966,7 +1145,7 @@ export function RecebiveisSemData({
             </div>
           ) : itensPendentes.length === 0 ? (
             <div className="p-8 text-center text-xs text-gray-500">
-              Nenhum recebível sem data pendente. Contratos a receber aparecem aqui.
+              Nenhum contrato pendente. Contratos a receber e a pagar aparecem aqui.
             </div>
           ) : (
             <div className="divide-y divide-[#232B36]">
@@ -977,6 +1156,10 @@ export function RecebiveisSemData({
                 const dataRef = ocorrencia?.data_prevista || r.data_prevista || null
                 const emAtraso = dataRef ? diasEntre(dataRef, getTodayISODate()) > 0 : false
                 const diasAtraso = dataRef ? calcDiasAtraso(getTodayISODate(), dataRef) : 0
+                // CONTRATOS A PAGAR: selo vermelho, progresso de parcelas e ações próprias
+                const ehPagar = r.tipo === 'pagar'
+                const parcelas = infoParcelasPagar(r, ocorrenciasCarregadas)
+                const encerrado = r.status === 'encerrado_por_acordo'
                 return (
                   <div
                     key={ocorrencia ? `oc-${ocorrencia.id}` : r.id}
@@ -984,7 +1167,9 @@ export function RecebiveisSemData({
                       'p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 transition-colors',
                       emAtraso
                         ? 'bg-[#FF5C5C]/10 border-l-4 border-[#FF5C5C]'
-                        : 'bg-[#141A22]/60 border-l-2 border-transparent',
+                        : ehPagar
+                          ? 'bg-[#FF5C5C]/[0.04] border-l-4 border-[#FF5C5C]/50'
+                          : 'bg-[#141A22]/60 border-l-2 border-transparent',
                     )}
                   >
                     <div className="min-w-0">
@@ -993,6 +1178,26 @@ export function RecebiveisSemData({
                         <span className={emAtraso ? 'text-white' : 'text-gray-300'}>
                           {r.descricao}
                         </span>
+                        <Badge
+                          variant="outline"
+                          className={cn(
+                            'text-[9px] py-0 px-1.5 font-bold uppercase tracking-wide',
+                            ehPagar
+                              ? 'border-[#FF5C5C]/60 bg-[#FF5C5C]/15 text-[#FF5C5C]'
+                              : 'border-[#00D68F]/60 bg-[#00D68F]/10 text-[#00D68F]',
+                          )}
+                        >
+                          {ehPagar ? 'A Pagar' : 'A Receber'}
+                        </Badge>
+                        {encerrado && (
+                          <Badge
+                            variant="outline"
+                            className="text-[9px] py-0 px-1.5 font-bold uppercase tracking-wide border-[#FFB020]/60 bg-[#FFB020]/10 text-[#FFB020]"
+                          >
+                            <Ban className="w-2.5 h-2.5 mr-1" aria-hidden="true" />
+                            Encerrado por acordo
+                          </Badge>
+                        )}
                         {ocorrencia && (
                           <Badge
                             variant="outline"
@@ -1042,13 +1247,37 @@ export function RecebiveisSemData({
                             </Badge>
                           </>
                         )}
-                        {r.total_parcelas ? (
+                        {ehPagar && parcelas.total > 1 ? (
+                          <>
+                            <span aria-hidden="true">•</span>
+                            <span
+                              className={cn(
+                                'font-mono font-bold',
+                                parcelas.pagas >= parcelas.total
+                                  ? 'text-gray-400'
+                                  : 'text-[#FF5C5C]',
+                              )}
+                            >
+                              {parcelas.pagas}/{parcelas.total} pagas
+                            </span>
+                            {parcelas.pendentes > 0 && (
+                              <span className="text-gray-500">
+                                · pendente{' '}
+                                {formatCurrency(Number(r.valor_total) - Number(r.valor_pago))}
+                              </span>
+                            )}
+                          </>
+                        ) : null}
+                        {!ehPagar && r.total_parcelas ? (
                           <>
                             <span aria-hidden="true">•</span>
                             <span>{r.total_parcelas}x</span>
                           </>
                         ) : null}
-                        {r.recorrencia_meses && r.recorrencia_meses >= 2 && !ocorrencia ? (
+                        {!ehPagar &&
+                        r.recorrencia_meses &&
+                        r.recorrencia_meses >= 2 &&
+                        !ocorrencia ? (
                           <>
                             <span aria-hidden="true">•</span>
                             <Badge
@@ -1068,12 +1297,41 @@ export function RecebiveisSemData({
                           {r.observacao}
                         </div>
                       )}
+                      {r.condicao_extincao && (
+                        <div
+                          className="text-[10px] text-[#FFB020]/90 mt-1 flex items-start gap-1.5 max-w-xl"
+                          title={r.condicao_extincao}
+                        >
+                          <FileWarning
+                            className="w-3 h-3 mt-0.5 flex-shrink-0"
+                            aria-hidden="true"
+                          />
+                          <span className="truncate">
+                            Condição de extinção: {r.condicao_extincao}
+                          </span>
+                        </div>
+                      )}
+                      {ehPagar && parcelas.total > 0 && (
+                        <div className="mt-2 flex items-center gap-2 max-w-md">
+                          <div className="h-1.5 flex-1 rounded-full bg-[#0B0F14] overflow-hidden">
+                            <div
+                              className="h-full rounded-full bg-[#FF5C5C]/70"
+                              style={{
+                                width: `${parcelas.total ? (parcelas.pagas / parcelas.total) * 100 : 0}%`,
+                              }}
+                            />
+                          </div>
+                          <span className="text-[10px] font-mono text-gray-500 flex-shrink-0">
+                            {parcelas.pagas}/{parcelas.total}
+                          </span>
+                        </div>
+                      )}
                     </div>
                     <div className="flex items-center gap-2 flex-shrink-0">
                       <span
                         className={cn(
                           'font-mono font-bold text-base whitespace-nowrap',
-                          emAtraso ? 'text-[#FF5C5C]' : 'text-[#00D68F]',
+                          emAtraso ? 'text-[#FF5C5C]' : ehPagar ? 'text-white' : 'text-[#00D68F]',
                         )}
                         title={
                           emAtraso ? 'Previsão vencida — definir data na ação ao lado' : undefined
@@ -1082,34 +1340,61 @@ export function RecebiveisSemData({
                         {emAtraso ? '⚠ ' : ''}
                         {formatCurrency(Number(r.valor_total))}
                       </span>
+                      {!ehPagar && (
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          aria-label={
+                            ocorrencia
+                              ? `Editar ocorrência ${ocorrencia.numero} de ${r.descricao}`
+                              : `Editar recebível ${r.descricao}`
+                          }
+                          onClick={() => iniciarEdicao(r)}
+                          className="text-gray-500 hover:text-[#00D68F] hover:bg-[#00D68F]/10 h-8 w-8 cursor-pointer"
+                        >
+                          <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
+                        </Button>
+                      )}
+                      {!ehPagar && (
+                        <Button
+                          size="sm"
+                          onClick={() => {
+                            setConvertendoOcorrenciaId(ocorrencia?.id ?? null)
+                            setConvertendo(r)
+                          }}
+                          className="bg-[#00D68F] hover:bg-[#00B97A] text-[#0B0F14] font-bold text-xs cursor-pointer"
+                        >
+                          <CalendarClock className="w-3.5 h-3.5 mr-1.5" aria-hidden="true" />
+                          {ocorrencia ? 'Definir data (parcela)' : 'Definir data'}
+                        </Button>
+                      )}
+                      {ehPagar && (
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          aria-label={`Ver/editar parcelas do contrato ${r.descricao}`}
+                          onClick={() => setParcelasAberto(r)}
+                          className="text-gray-500 hover:text-[#FFB020] hover:bg-[#FFB020]/10 h-8 w-8 cursor-pointer"
+                        >
+                          <ListChecks className="w-3.5 h-3.5" aria-hidden="true" />
+                        </Button>
+                      )}
+                      {ehPagar && !encerrado && (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          aria-label={`Encerrar por acordo o contrato ${r.descricao}`}
+                          onClick={() => setEncerrando(r)}
+                          className="border-[#FFB020]/50 text-[#FFB020] hover:bg-[#FFB020]/10 hover:text-[#FFB020] text-xs font-semibold cursor-pointer"
+                        >
+                          <Ban className="w-3.5 h-3.5 mr-1.5" aria-hidden="true" />
+                          Encerrar por acordo
+                        </Button>
+                      )}
                       <Button
                         variant="ghost"
                         size="icon"
-                        aria-label={
-                          ocorrencia
-                            ? `Editar ocorrência ${ocorrencia.numero} de ${r.descricao}`
-                            : `Editar recebível ${r.descricao}`
-                        }
-                        onClick={() => iniciarEdicao(r)}
-                        className="text-gray-500 hover:text-[#00D68F] hover:bg-[#00D68F]/10 h-8 w-8 cursor-pointer"
-                      >
-                        <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
-                      </Button>
-                      <Button
-                        size="sm"
-                        onClick={() => {
-                          setConvertendoOcorrenciaId(ocorrencia?.id ?? null)
-                          setConvertendo(r)
-                        }}
-                        className="bg-[#00D68F] hover:bg-[#00B97A] text-[#0B0F14] font-bold text-xs cursor-pointer"
-                      >
-                        <CalendarClock className="w-3.5 h-3.5 mr-1.5" aria-hidden="true" />
-                        {ocorrencia ? 'Definir data (parcela)' : 'Definir data'}
-                      </Button>
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        aria-label={`Excluir recebível ${r.descricao}`}
+                        aria-label={`Excluir contrato ${r.descricao}`}
                         onClick={() => handleExcluir(r.id, r.descricao)}
                         className="text-gray-500 hover:text-[#FF5C5C] h-8 w-8 cursor-pointer"
                       >
@@ -1206,6 +1491,27 @@ export function RecebiveisSemData({
         planos={planos}
         financeiroPadraoId={finPadrao}
         onImportado={carregar}
+      />
+
+      {/* DIÁLOGO DE PARCELAS — CONTRATOS A PAGAR */}
+      <DialogoParcelasPagar
+        contrato={parcelasAberto}
+        ocorrencias={ocorrenciasCarregadas}
+        onClose={() => setParcelasAberto(null)}
+        onAtualizado={() => {
+          carregar()
+          carregarOcorrencias()
+        }}
+      />
+
+      {/* DIÁLOGO DE ENCERRAMENTO POR ACORDO */}
+      <DialogoEncerrarAcordo
+        contrato={encerrando}
+        onClose={() => setEncerrando(null)}
+        onEncerrado={() => {
+          carregar()
+          carregarOcorrencias()
+        }}
       />
     </div>
   )
