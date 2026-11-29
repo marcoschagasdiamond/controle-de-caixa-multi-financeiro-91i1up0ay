@@ -1,4 +1,5 @@
 import React, { useState } from 'react'
+import { Link } from 'react-router-dom'
 import { useAuth } from '@/hooks/use-auth'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -154,17 +155,27 @@ export const AuthModal: React.FC = () => {
                 )}
               </Button>
 
-              <button
-                type="button"
-                onClick={() => {
-                  setIsLogin(!isLogin)
-                  setErrorMessage(null)
-                  setSuccessMessage(null)
-                }}
-                className="text-xs text-gray-400 hover:text-white transition-colors py-1 cursor-pointer"
-              >
-                {isLogin ? 'Ainda não tem conta? Criar acesso' : 'Já tem uma conta? Fazer login'}
-              </button>
+              {isLogin ? (
+                <Link
+                  to="/cadastro"
+                  className="text-xs text-gray-400 hover:text-white transition-colors py-1"
+                >
+                  Ainda não tem conta?{' '}
+                  <span className="text-[#00D68F] font-semibold">Criar minha conta</span>
+                </Link>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsLogin(true)
+                    setErrorMessage(null)
+                    setSuccessMessage(null)
+                  }}
+                  className="text-xs text-gray-400 hover:text-white transition-colors py-1 cursor-pointer"
+                >
+                  Já tem uma conta? Fazer login
+                </button>
+              )}
             </CardFooter>
           </form>
         </Card>

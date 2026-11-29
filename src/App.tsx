@@ -18,8 +18,14 @@ import RelatorioPessoaPage from '@/pages/RelatorioPessoa'
 import RelatoriosPage from '@/pages/Relatorios'
 import DREPage from '@/pages/DRE'
 import NotFound from '@/pages/NotFound'
+import Cadastro from '@/pages/Cadastro'
+import OrganizacoesPage from '@/pages/Organizacoes'
 
 const router = createBrowserRouter([
+  {
+    path: '/cadastro',
+    element: <Cadastro />,
+  },
   {
     path: '/',
     element: <Layout />,
@@ -40,6 +46,7 @@ const router = createBrowserRouter([
       { path: 'relatorios', element: <RelatoriosPage /> },
       { path: 'relatorio-pessoa', element: <Navigate to="/extrato-favorecido" replace /> },
       { path: 'configuracoes', element: <ConfiguracoesPage /> },
+      { path: 'organizacoes', element: <OrganizacoesPage /> },
       { path: '*', element: <NotFound /> },
     ],
   },

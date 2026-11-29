@@ -24,6 +24,7 @@ import {
   BarChart3,
   FolderOpen,
   Landmark,
+  Briefcase,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
@@ -84,6 +85,8 @@ export default function Layout() {
     { to: '/relatorios', label: 'Relatórios', icon: FolderOpen },
     { to: '/configuracoes', label: 'Configurações', icon: Settings },
   ]
+
+  const ehDonoSistema = financeiros.length > 0
 
   return (
     <div className="min-h-screen md:h-screen md:overflow-hidden bg-[#0B0F14] text-[#F1F5F9] flex flex-col md:flex-row antialiased">
@@ -251,6 +254,25 @@ export default function Layout() {
           }}
           className="fixed inset-0 bg-black/60 z-20 md:hidden backdrop-blur-xs"
         />
+      )}
+
+      {/* Entrada discreta do painel do dono (comercialização etapa 1) */}
+      {ehDonoSistema && (
+        <div className="px-3 pb-2 hidden md:block">
+          <NavLink
+            to="/organizacoes"
+            className={({ isActive }) =>
+              `flex items-center gap-3 px-3 py-2 rounded-lg text-xs font-medium transition-all ${
+                isActive
+                  ? 'bg-[#00D68F]/10 text-[#00D68F] border border-[#00D68F]/20'
+                  : 'text-gray-500 hover:text-gray-300 hover:bg-[#1A222D] border border-transparent'
+              }`
+            }
+          >
+            <Briefcase className="w-3.5 h-3.5 shrink-0" />
+            <span>Painel do dono · Organizações</span>
+          </NavLink>
+        </div>
       )}
 
       {/* Conteúdo Principal */}
