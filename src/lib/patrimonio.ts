@@ -49,6 +49,32 @@ export function mesesDesdeAquisicao(dataAquisicao: string, referenciaISO: string
   return Math.max(0, meses)
 }
 
+// ---------------------------------------------------------------------
+// Venda / baixa do bem (etapa 2)
+// ---------------------------------------------------------------------
+
+export interface ResultadoVenda {
+  valorVenda: number
+  contabilNaData: number
+  ganho: number // > 0 = ganho na venda; < 0 = perda; 0 = neutro
+}
+
+/** Resultado da venda: valor contábil do bem NA DATA da venda vs. valor total recebido. */
+export const vendaDoBem = (
+  bem: { valor_aquisicao: number; data_aquisicao: string; taxa_depreciacao_anual: number },
+  dataVenda: string,
+  valorVenda: number,
+): ResultadoVenda => {
+  const dep = calcularDepreciacao(
+    Number(bem.valor_aquisicao) || 0,
+    Number(bem.taxa_depreciacao_anual) || 0,
+    bem.data_aquisicao,
+    dataVenda || undefined,
+  )
+  const contabil = dep.valorContabil
+  return { valorVenda, contabilNaData: contabil, ganho: valorVenda - contabil }
+}
+
 export interface DepreciacaoBem {
   meses: number
   anosDecorridos: number

@@ -87,7 +87,7 @@ export interface Lancamento {
   id: string
   user_id: string
   financeiro_id: string
-  conta_id: string
+  conta_id: string | null
   plano_conta_id: string
   tipo: 'credito' | 'debito'
   valor: number
@@ -204,6 +204,16 @@ export interface PatrimonioBem {
   valor_mercado?: number | null
   taxa_depreciacao_anual: number // fração decimal (0.2 = 20%/ano)
   status: 'ativo' | 'vendido'
+  // ==== Etapa 2 — venda (gravados quando status = 'vendido') ====
+  data_venda?: string | null // YYYY-MM-DD
+  valor_venda?: number | null // valor total recebido (dinheiro + troca)
+  resultado_venda?: number | null // valor_venda − valor contábil na data (>0 ganho, <0 perda)
+  valor_venda_dinheiro?: number | null // parcela recebida em dinheiro
+  valor_venda_troca?: number | null // parcela recebida em produto (troca)
+  troca_descricao?: string | null // descrição do produto recebido em troca
+  troca_valor_avaliado?: number | null // valor avaliado da troca
+  troca_cadastrada?: boolean // troca virou novo bem no patrimônio
+  troca_bem_id?: string | null // id do bem criado a partir da troca
   observacao?: string | null
   created_at?: string
   updated_at?: string
