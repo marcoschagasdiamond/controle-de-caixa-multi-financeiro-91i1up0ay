@@ -47,7 +47,20 @@ import {
   CalendarClock,
   Repeat,
   X,
+  Banknote,
+  CalendarDays,
+  FileText,
+  Landmark,
+  StickyNote,
+  IdCard,
+  Building,
 } from 'lucide-react'
+import {
+  Accordion,
+  AccordionContent,
+  AccordionItem,
+  AccordionTrigger,
+} from '@/components/ui/accordion'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import {
   Dialog,
@@ -170,6 +183,14 @@ export default function LancamentosPage() {
   // Observação da RECORRÊNCIA (coluna observacao de lancamentos_recorrentes):
   // distinta da observação do lançamento avulso; aparece na Projeção Anual.
   const [observacaoRecorrente, setObservacaoRecorrente] = useState('')
+
+  // Acordeão de Recorrência do Passo 3: recolhida por padrão (resumo visível);
+  // abre ao clicar ou já vem aberta quando o usuário está editando um recorrente.
+  const [recorrenciaAberta, setRecorrenciaAberta] = useState(false)
+  useEffect(() => {
+    // Em edição de recorrente a caixa abre junto com o formulário preenchido
+    if (editandoRecorrenteId) setRecorrenciaAberta(true)
+  }, [editandoRecorrenteId])
 
   // Valor numérico de UMA parcela (o valor do campo) e o total geral do parcelamento
   const valorParcela = useMemo(() => {
@@ -438,6 +459,33 @@ export default function LancamentosPage() {
   }, [financeiros, contas, lancamentos])
 
   const semPlanoContas = !!selectedFinId && planosDoFinanceiroQualquerTipo.length === 0
+
+  // Resumo da barra de ação: tipo · financeiro · valor · conta (e status)
+  const resumoLancamento = useMemo(() => {
+    const finNome = financeiros.find((f) => f.id === selectedFinId)?.nome || '—'
+    const contaNome = contasDoFinanceiro.find((c) => c.id === selectedContaId)
+    const v = parseFloat(valor.replace(',', '.'))
+    return {
+      tipo: tipoLancamento === 'credito' ? 'Crédito' : 'Débito',
+      financeiro: finNome,
+      valor: !isNaN(v) && v > 0 ? formatCurrency(v) : null,
+      conta:
+        contaNome && contaNome.banco && contaNome.conta
+          ? `${contaNome.banco} ${contaNome.conta}`.trim()
+          : contaNome
+            ? contaNome.banco
+            : null,
+      status: statusLancamento === 'realizado' ? 'Realizado' : 'Previsto',
+    }
+  }, [
+    financeiros,
+    contasDoFinanceiro,
+    selectedFinId,
+    selectedContaId,
+    valor,
+    tipoLancamento,
+    statusLancamento,
+  ])
 
   // Atualiza selects padrão ao trocar financeiro ou tipo — exceto quando está editando
   // (a conta e a categoria carregadas do lançamento devem permanecer).
@@ -1435,388 +1483,577 @@ export default function LancamentosPage() {
               </div>
             )}
 
-            <div className="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-4 gap-4">
-              {/* Descrição */}
-              <div className="md:col-span-2 space-y-1">
-                <Label className="text-xs text-gray-400 font-medium">Descrição *</Label>
-                <Input
-                  required
-                  value={descricao}
-                  onChange={(e) => setDescricao(e.target.value)}
-                  placeholder="Ex: Pagamento Fornecedor XYZ, Recebimento Cliente ABC"
-                  className="bg-[#0B0F14] border-[#232B36] text-white"
-                />
-              </div>
-
-              {/* Valor */}
-              <div className="space-y-1">
-                <Label className="text-xs text-gray-400 font-medium">Valor (R$) *</Label>
-                <div className="relative">
-                  <span className="absolute left-3 top-1/2 -translate-y-1/2 text-xs text-gray-500 font-mono">
-                    R$
-                  </span>
-                  <Input
-                    required
-                    type="text"
-                    value={valor}
-                    onChange={(e) => setValor(e.target.value)}
-                    placeholder="0,00"
-                    className="pl-9 bg-[#0B0F14] border-[#232B36] text-white font-mono text-base font-bold"
-                  />
+            {/* CARTÃO 1 — QUANTO E QUANDO: valor em destaque, datas e status */}
+            <section
+              aria-labelledby="titulo-quanto-quando"
+              className="rounded-xl border border-[#232B36] bg-[#0B0F14] p-4 md:p-5"
+            >
+              <h3
+                id="titulo-quanto-quando"
+                className="flex items-center gap-2 text-[11px] uppercase tracking-wider font-bold text-gray-300 border-b border-[#232B36] pb-3"
+              >
+                <Banknote className="w-4 h-4 text-[#00D68F]" />
+                Quanto e quando
+              </h3>
+              <div className="grid grid-cols-1 md:grid-cols-4 gap-4 pt-4">
+                {/* Valor — destaque principal (cor conforme o tipo do Passo 2) */}
+                <div className="md:col-span-2 space-y-1.5">
+                  <Label
+                    htmlFor="lanc-valor"
+                    className="text-xs font-bold text-white flex items-center gap-1.5"
+                  >
+                    <Banknote className="w-3.5 h-3.5 text-[#00D68F]" />
+                    Valor (R$)
+                    <span className="text-[#00D68F]" aria-hidden="true">
+                      *
+                    </span>
+                    <span className="sr-only">(obrigatório)</span>
+                  </Label>
+                  <div className="relative">
+                    <span
+                      className={`absolute left-4 top-1/2 -translate-y-1/2 text-base font-mono font-bold pointer-events-none ${
+                        tipoLancamento === 'credito' ? 'text-[#00D68F]' : 'text-[#FF5C5C]'
+                      }`}
+                    >
+                      R$
+                    </span>
+                    <Input
+                      id="lanc-valor"
+                      required
+                      type="text"
+                      value={valor}
+                      onChange={(e) => setValor(e.target.value)}
+                      placeholder="0,00"
+                      className={`pl-11 bg-[#141A22] border-2 text-2xl font-mono font-bold h-14 rounded-lg transition-colors ${
+                        tipoLancamento === 'credito'
+                          ? 'border-[#00D68F]/40 text-[#00D68F] focus-visible:border-[#00D68F] focus-visible:ring-[#00D68F]/25'
+                          : 'border-[#FF5C5C]/40 text-[#FF5C5C] focus-visible:border-[#FF5C5C] focus-visible:ring-[#FF5C5C]/25'
+                      }`}
+                    />
+                  </div>
                 </div>
-              </div>
 
-              {/* Data do pagamento/recebimento (padrão hoje) */}
-              <div className="space-y-1">
-                <Label htmlFor="lanc-data" className="text-xs text-gray-400 font-medium">
-                  Data do pagamento/recebimento *
-                </Label>
-                <Input
-                  id="lanc-data"
-                  type="date"
-                  required
-                  value={dataLancamento}
-                  onChange={(e) => setDataLancamento(e.target.value)}
-                  className="bg-[#0B0F14] border-[#232B36] text-white"
-                />
-              </div>
-
-              {/* Vencimento (opcional): data prevista; pagar depois dela = em atraso */}
-              {!editandoRecorrenteId && (
-                <div className="space-y-1">
-                  <Label htmlFor="lanc-vencimento" className="text-xs text-gray-400 font-medium">
-                    Vencimento (opcional)
+                {/* Data do pagamento/recebimento (padrão hoje) */}
+                <div className="space-y-1.5">
+                  <Label
+                    htmlFor="lanc-data"
+                    className="text-xs font-bold text-white flex items-center gap-1.5"
+                  >
+                    <CalendarDays className="w-3.5 h-3.5 text-[#00D68F]" />
+                    Data do pagto/receb.
+                    <span className="text-[#00D68F]" aria-hidden="true">
+                      *
+                    </span>
+                    <span className="sr-only">(obrigatório)</span>
                   </Label>
                   <Input
-                    id="lanc-vencimento"
+                    id="lanc-data"
                     type="date"
-                    value={dataVencimento}
-                    onChange={(e) => setDataVencimento(e.target.value)}
-                    className="bg-[#0B0F14] border-[#232B36] text-white"
+                    required
+                    value={dataLancamento}
+                    onChange={(e) => setDataLancamento(e.target.value)}
+                    className="bg-[#141A22] border-2 border-[#2A3441] text-white h-11 rounded-lg focus-visible:border-[#00D68F] focus-visible:ring-[#00D68F]/25"
                   />
                 </div>
-              )}
 
-              {/* Conta Bancária (SOMENTE do financeiro selecionado) */}
-              <div className="space-y-1">
-                <Label className="text-xs text-gray-400 font-medium flex items-center gap-1">
-                  <Wallet className="w-3.5 h-3.5 text-[#00D68F]" />
-                  Conta Bancária (Segregada) *
-                </Label>
-                <select
-                  required
-                  value={selectedContaId}
-                  onChange={(e) => setSelectedContaId(e.target.value)}
-                  className="w-full h-10 px-3 rounded-md bg-[#0B0F14] border border-[#232B36] text-white text-sm"
-                >
-                  {contasDoFinanceiro.length === 0 ? (
-                    <option value="">Nenhuma conta neste financeiro</option>
-                  ) : (
-                    contasDoFinanceiro.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.banco} — C/C: {c.conta}
-                      </option>
-                    ))
-                  )}
-                </select>
-              </div>
-
-              {/* Plano de Contas — combobox com autocomplete (globais, filtradas por tipo) */}
-              <div className="space-y-1">
-                <Label className="text-xs text-gray-400 font-medium flex items-center gap-1">
-                  <BookOpen className="w-3.5 h-3.5 text-[#00D68F]" />
-                  Categoria (Plano de Contas) *
-                </Label>
-                <Popover
-                  open={comboCategoriaAberto}
-                  onOpenChange={(aberto) => {
-                    setComboCategoriaAberto(aberto)
-                    if (aberto) setBuscaCategoria('')
-                  }}
-                >
-                  <PopoverTrigger asChild>
-                    <button
-                      type="button"
-                      role="combobox"
-                      aria-expanded={comboCategoriaAberto}
-                      aria-controls="lista-categorias"
-                      aria-label="Selecionar categoria do plano de contas"
-                      className="w-full h-10 px-3 rounded-md bg-[#0B0F14] border border-[#232B36] text-white text-sm flex items-center justify-between gap-2 cursor-pointer"
+                {/* Vencimento (opcional): data prevista; pagar depois dela = em atraso */}
+                {!editandoRecorrenteId && (
+                  <div className="space-y-1.5">
+                    <Label
+                      htmlFor="lanc-vencimento"
+                      className="text-xs text-gray-400 flex items-center gap-1.5"
                     >
-                      <span
-                        className={cn('truncate text-left', !selectedPlanoId && 'text-gray-500')}
-                      >
-                        {planoSelecionado
-                          ? `${planoSelecionado.codigo} - ${planoSelecionado.descricao}`
-                          : 'Selecione a categoria...'}
+                      <CalendarClock className="w-3.5 h-3.5 text-gray-500" />
+                      Vencimento
+                      <span className="text-[10px] uppercase tracking-wide text-gray-500">
+                        opcional
                       </span>
-                      <ChevronsUpDown className="w-4 h-4 shrink-0 opacity-50" />
-                    </button>
-                  </PopoverTrigger>
-                  <PopoverContent
-                    align="start"
-                    className="w-[--radix-popover-trigger-width] p-0 bg-[#141A22] border-[#232B36]"
+                    </Label>
+                    <Input
+                      id="lanc-vencimento"
+                      type="date"
+                      value={dataVencimento}
+                      onChange={(e) => setDataVencimento(e.target.value)}
+                      className="bg-[#141A22] border border-[#232B36] text-gray-300 h-11 rounded-lg focus-visible:border-[#00D68F] focus-visible:ring-[#00D68F]/25"
+                    />
+                  </div>
+                )}
+
+                {/* Status (Previsto / Realizado) */}
+                <div className="space-y-1.5">
+                  <Label
+                    htmlFor="statusSelect"
+                    className="text-xs text-gray-400 flex items-center gap-1.5"
                   >
-                    <Command
-                      filter={(value, search) =>
-                        value.toLowerCase().includes(search.toLowerCase()) ? 1 : 0
-                      }
+                    <Clock className="w-3.5 h-3.5 text-gray-500" />
+                    Status
+                  </Label>
+                  <select
+                    id="statusSelect"
+                    aria-label="Status do lançamento"
+                    value={statusLancamento}
+                    onChange={(e) =>
+                      setStatusLancamento(e.target.value as 'previsto' | 'realizado')
+                    }
+                    className="w-full h-11 px-3 rounded-lg bg-[#141A22] border-2 border-[#2A3441] text-gray-300 text-sm outline-none focus:border-[#00D68F] focus:ring-2 focus:ring-[#00D68F]/25 cursor-pointer"
+                  >
+                    <option value="realizado">Realizado (Efetivado)</option>
+                    <option value="previsto">Previsto (A vencer/receber)</option>
+                  </select>
+                </div>
+              </div>
+            </section>
+
+            {/* CARTÃO 2 — ONDE E EM QUÊ: conta bancária e categoria lado a lado */}
+            <section
+              aria-labelledby="titulo-onde-emque"
+              className="rounded-xl border border-[#232B36] bg-[#0B0F14] p-4 md:p-5"
+            >
+              <h3
+                id="titulo-onde-emque"
+                className="flex items-center gap-2 text-[11px] uppercase tracking-wider font-bold text-gray-300 border-b border-[#232B36] pb-3"
+              >
+                <Landmark className="w-4 h-4 text-[#00D68F]" />
+                Onde e em quê
+              </h3>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-5 pt-4">
+                {/* Conta Bancária (SOMENTE do financeiro selecionado) */}
+                <div className="space-y-1.5">
+                  <Label className="text-xs font-bold text-white flex items-center gap-1.5">
+                    <Landmark className="w-3.5 h-3.5 text-[#00D68F]" />
+                    Conta bancária (segregada)
+                    <span className="text-[#00D68F]" aria-hidden="true">
+                      *
+                    </span>
+                    <span className="sr-only">(obrigatório)</span>
+                  </Label>
+                  <select
+                    required
+                    value={selectedContaId}
+                    onChange={(e) => setSelectedContaId(e.target.value)}
+                    className="w-full h-11 px-3 rounded-lg bg-[#141A22] border-2 border-[#2A3441] text-white text-sm outline-none focus:border-[#00D68F] focus:ring-2 focus:ring-[#00D68F]/25 cursor-pointer"
+                  >
+                    {contasDoFinanceiro.length === 0 ? (
+                      <option value="">Nenhuma conta neste financeiro</option>
+                    ) : (
+                      contasDoFinanceiro.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.banco} — C/C: {c.conta}
+                        </option>
+                      ))
+                    )}
+                  </select>
+                </div>
+
+                {/* Plano de Contas — combobox com autocomplete (globais, filtradas por tipo) */}
+                <div className="space-y-1.5">
+                  <Label className="text-xs font-bold text-white flex items-center gap-1.5">
+                    <BookOpen className="w-3.5 h-3.5 text-[#00D68F]" />
+                    Categoria (Plano de Contas)
+                    <span className="text-[#00D68F]" aria-hidden="true">
+                      *
+                    </span>
+                    <span className="sr-only">(obrigatório)</span>
+                  </Label>
+                  <Popover
+                    open={comboCategoriaAberto}
+                    onOpenChange={(aberto) => {
+                      setComboCategoriaAberto(aberto)
+                      if (aberto) setBuscaCategoria('')
+                    }}
+                  >
+                    <PopoverTrigger asChild>
+                      <button
+                        type="button"
+                        role="combobox"
+                        aria-expanded={comboCategoriaAberto}
+                        aria-controls="lista-categorias"
+                        aria-label="Selecionar categoria do plano de contas"
+                        className="w-full h-11 px-3 rounded-lg bg-[#141A22] border-2 border-[#2A3441] text-white text-sm flex items-center justify-between gap-2 cursor-pointer outline-none focus-visible:border-[#00D68F] focus-visible:ring-2 focus-visible:ring-[#00D68F]/25"
+                      >
+                        <span
+                          className={cn('truncate text-left', !selectedPlanoId && 'text-gray-500')}
+                        >
+                          {planoSelecionado
+                            ? `${planoSelecionado.codigo} - ${planoSelecionado.descricao}`
+                            : 'Selecione a categoria...'}
+                        </span>
+                        <ChevronsUpDown className="w-4 h-4 shrink-0 opacity-50" />
+                      </button>
+                    </PopoverTrigger>
+                    <PopoverContent
+                      align="start"
+                      className="w-[--radix-popover-trigger-width] p-0 bg-[#141A22] border-[#232B36]"
                     >
-                      <CommandInput
-                        placeholder="Buscar categoria por código ou descrição..."
-                        value={buscaCategoria}
-                        onValueChange={setBuscaCategoria}
-                        className="text-white placeholder:text-gray-500"
-                      />
-                      <CommandList id="lista-categorias">
-                        <CommandEmpty className="py-4 text-center text-xs text-gray-500">
-                          Nenhuma categoria encontrada.
-                        </CommandEmpty>
-                        <CommandGroup>
-                          {planosDoFinanceiro.map((p) => (
-                            <CommandItem
-                              key={p.id}
-                              value={`${p.codigo} - ${p.descricao}${
-                                p.descricao_complementar ? ` - ${p.descricao_complementar}` : ''
-                              }`}
-                              onSelect={() => {
-                                setSelectedPlanoId(p.id)
-                                setComboCategoriaAberto(false)
-                              }}
-                              className="text-gray-200 aria-selected:bg-[#1E2633] aria-selected:text-[#00D68F] cursor-pointer"
-                            >
-                              <Check
-                                className={cn(
-                                  'mr-2 h-4 w-4',
-                                  selectedPlanoId === p.id ? 'opacity-100' : 'opacity-0',
-                                )}
-                              />
-                              <span className="font-mono text-xs text-gray-400">{p.codigo}</span>
-                              <span className="truncate">
-                                — {p.descricao}
-                                {p.descricao_complementar && (
-                                  <span className="block text-[11px] text-gray-500 leading-snug">
-                                    {p.descricao_complementar}
-                                  </span>
-                                )}
-                              </span>
-                            </CommandItem>
-                          ))}
-                        </CommandGroup>
-                      </CommandList>
-                    </Command>
-                  </PopoverContent>
-                </Popover>
+                      <Command
+                        filter={(value, search) =>
+                          value.toLowerCase().includes(search.toLowerCase()) ? 1 : 0
+                        }
+                      >
+                        <CommandInput
+                          placeholder="Buscar categoria por código ou descrição..."
+                          value={buscaCategoria}
+                          onValueChange={setBuscaCategoria}
+                          className="text-white placeholder:text-gray-500"
+                        />
+                        <CommandList id="lista-categorias">
+                          <CommandEmpty className="py-4 text-center text-xs text-gray-500">
+                            Nenhuma categoria encontrada.
+                          </CommandEmpty>
+                          <CommandGroup>
+                            {planosDoFinanceiro.map((p) => (
+                              <CommandItem
+                                key={p.id}
+                                value={`${p.codigo} - ${p.descricao}${
+                                  p.descricao_complementar ? ` - ${p.descricao_complementar}` : ''
+                                }`}
+                                onSelect={() => {
+                                  setSelectedPlanoId(p.id)
+                                  setComboCategoriaAberto(false)
+                                }}
+                                className="text-gray-200 aria-selected:bg-[#1E2633] aria-selected:text-[#00D68F] cursor-pointer"
+                              >
+                                <Check
+                                  className={cn(
+                                    'mr-2 h-4 w-4',
+                                    selectedPlanoId === p.id ? 'opacity-100' : 'opacity-0',
+                                  )}
+                                />
+                                <span className="font-mono text-xs text-gray-400">{p.codigo}</span>
+                                <span className="truncate">
+                                  — {p.descricao}
+                                  {p.descricao_complementar && (
+                                    <span className="block text-[11px] text-gray-500 leading-snug">
+                                      {p.descricao_complementar}
+                                    </span>
+                                  )}
+                                </span>
+                              </CommandItem>
+                            ))}
+                          </CommandGroup>
+                        </CommandList>
+                      </Command>
+                    </PopoverContent>
+                  </Popover>
+                </div>
               </div>
+            </section>
 
-              {/* Status (Previsto / Realizado) */}
-              <div className="space-y-1">
-                <Label htmlFor="statusSelect" className="text-xs text-gray-400 font-medium">
-                  Status
-                </Label>
-                <select
-                  id="statusSelect"
-                  aria-label="Status do lançamento"
-                  value={statusLancamento}
-                  onChange={(e) => setStatusLancamento(e.target.value as 'previsto' | 'realizado')}
-                  className="w-full h-10 px-3 rounded-md bg-[#0B0F14] border border-[#232B36] text-white text-sm"
-                >
-                  <option value="realizado">Realizado (Efetivado)</option>
-                  <option value="previsto">Previsto (A vencer/receber)</option>
-                </select>
-              </div>
+            {/* CARTÃO 3 — IDENTIFICAÇÃO: descrição, contraparte e opcionais mais leves */}
+            <section
+              aria-labelledby="titulo-identificacao"
+              className="rounded-xl border border-[#232B36] bg-[#0B0F14] p-4 md:p-5"
+            >
+              <h3
+                id="titulo-identificacao"
+                className="flex items-center gap-2 text-[11px] uppercase tracking-wider font-bold text-gray-300 border-b border-[#232B36] pb-3"
+              >
+                <FileText className="w-4 h-4 text-[#00D68F]" />
+                Identificação
+              </h3>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-4">
+                {/* Descrição */}
+                <div className="md:col-span-2 space-y-1.5">
+                  <Label
+                    htmlFor="lanc-descricao"
+                    className="text-xs font-bold text-white flex items-center gap-1.5"
+                  >
+                    <FileText className="w-3.5 h-3.5 text-[#00D68F]" />
+                    Descrição
+                    <span className="text-[#00D68F]" aria-hidden="true">
+                      *
+                    </span>
+                    <span className="sr-only">(obrigatório)</span>
+                  </Label>
+                  <Input
+                    id="lanc-descricao"
+                    required
+                    value={descricao}
+                    onChange={(e) => setDescricao(e.target.value)}
+                    placeholder="Ex: Pagamento Fornecedor XYZ, Recebimento Cliente ABC"
+                    className="bg-[#141A22] border-2 border-[#2A3441] text-white h-11 rounded-lg focus-visible:border-[#00D68F] focus-visible:ring-[#00D68F]/25"
+                  />
+                </div>
 
-              {/* Contraparte */}
-              <div className="space-y-1">
-                <Label htmlFor="contraparte" className="text-xs text-gray-400 font-medium">
-                  Contraparte / Fornecedor / Cliente *
-                </Label>
-                <Input
-                  id="contraparte"
-                  value={contraparte}
-                  onChange={(e) => {
-                    setContraparte(e.target.value)
-                    if (erroContraparte) setErroContraparte(null)
-                  }}
-                  placeholder="Nome do favorecido/pagador"
-                  aria-invalid={!!erroContraparte}
-                  className={`bg-[#0B0F14] text-white ${
-                    erroContraparte ? 'border-[#FF5C5C]' : 'border-[#232B36]'
-                  }`}
-                />
-                {erroContraparte && (
-                  <p role="alert" className="text-[11px] text-[#FF5C5C] font-medium">
-                    {erroContraparte}
-                  </p>
+                {/* Contraparte */}
+                <div className="space-y-1.5">
+                  <Label
+                    htmlFor="contraparte"
+                    className="text-xs font-bold text-white flex items-center gap-1.5"
+                  >
+                    <Building className="w-3.5 h-3.5 text-[#00D68F]" />
+                    Contraparte / Fornecedor / Cliente
+                    <span className="text-[#00D68F]" aria-hidden="true">
+                      *
+                    </span>
+                    <span className="sr-only">(obrigatório)</span>
+                  </Label>
+                  <Input
+                    id="contraparte"
+                    value={contraparte}
+                    onChange={(e) => {
+                      setContraparte(e.target.value)
+                      if (erroContraparte) setErroContraparte(null)
+                    }}
+                    placeholder="Nome do favorecido/pagador"
+                    aria-invalid={!!erroContraparte}
+                    className={`bg-[#141A22] border-2 h-11 rounded-lg text-white focus-visible:border-[#00D68F] focus-visible:ring-[#00D68F]/25 ${
+                      erroContraparte ? 'border-[#FF5C5C]' : 'border-[#2A3441]'
+                    }`}
+                  />
+                  {erroContraparte && (
+                    <p role="alert" className="text-[11px] text-[#FF5C5C] font-medium">
+                      {erroContraparte}
+                    </p>
+                  )}
+                </div>
+
+                {/* Documento (opcional) */}
+                <div className="space-y-1.5">
+                  <Label className="text-xs text-gray-400 flex items-center gap-1.5">
+                    <IdCard className="w-3.5 h-3.5 text-gray-500" />
+                    Nº Documento / NF / Comprovante
+                    <span className="text-[10px] uppercase tracking-wide text-gray-500">
+                      opcional
+                    </span>
+                  </Label>
+                  <Input
+                    value={documento}
+                    onChange={(e) => setDocumento(e.target.value)}
+                    placeholder="NF 12345, TED 99"
+                    className="bg-[#141A22] border border-[#232B36] text-gray-300 h-11 rounded-lg focus-visible:border-[#00D68F] focus-visible:ring-[#00D68F]/25"
+                  />
+                </div>
+
+                {/* Observação do lançamento (some na edição de recorrente:
+                    lá a observação fica na caixa de Recorrência) */}
+                {!editandoRecorrenteId && (
+                  <div className="md:col-span-2 space-y-1.5">
+                    <Label className="text-xs text-gray-400 flex items-center gap-1.5">
+                      <StickyNote className="w-3.5 h-3.5 text-gray-500" />
+                      Observações
+                      <span className="text-[10px] uppercase tracking-wide text-gray-500">
+                        opcional
+                      </span>
+                    </Label>
+                    <Input
+                      value={observacao}
+                      onChange={(e) => setObservacao(e.target.value)}
+                      placeholder="Detalhes adicionais..."
+                      className="bg-[#141A22] border border-[#232B36] text-gray-300 h-11 rounded-lg focus-visible:border-[#00D68F] focus-visible:ring-[#00D68F]/25"
+                    />
+                  </div>
                 )}
               </div>
+            </section>
 
-              {/* Documento */}
-              <div className="space-y-1">
-                <Label className="text-xs text-gray-400 font-medium">
-                  Nº Documento / NF / Comprovante
-                </Label>
-                <Input
-                  value={documento}
-                  onChange={(e) => setDocumento(e.target.value)}
-                  placeholder="NF 12345, TED 99"
-                  className="bg-[#0B0F14] border-[#232B36] text-white"
-                />
-              </div>
-
-              {/* Observação do lançamento (some na edição de recorrente:
-                  lá a observação fica na caixa de Recorrência) */}
-              {!editandoRecorrenteId && (
-                <div className="md:col-span-2 space-y-1">
-                  <Label className="text-xs text-gray-400 font-medium">Observações</Label>
-                  <Input
-                    value={observacao}
-                    onChange={(e) => setObservacao(e.target.value)}
-                    placeholder="Detalhes adicionais..."
-                    className="bg-[#0B0F14] border-[#232B36] text-white"
-                  />
-                </div>
-              )}
-            </div>
-
-            {/* RECORRÊNCIA: vale para crédito e débito (mesmo formulário) */}
-            <div className="rounded-lg border border-[#232B36] bg-[#0B0F14] p-4 space-y-3">
-              <div className="flex items-center gap-2">
-                <Repeat className="w-4 h-4 text-[#00D68F]" />
-                <Label className="text-xs uppercase tracking-wider text-gray-300 font-bold">
-                  Recorrência
-                </Label>
-                <span className="text-[11px] text-gray-500">
-                  (crédito ou débito — as parcelas futuras entram no Fluxo de Caixa)
-                </span>
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                <button
-                  type="button"
-                  onClick={() => setTipoRecorrencia('nenhuma')}
-                  className={`p-2.5 rounded-lg border text-xs font-semibold transition-all cursor-pointer ${
-                    tipoRecorrencia === 'nenhuma'
-                      ? 'bg-[#1E2633] border-[#00D68F] text-white'
-                      : 'bg-[#0B0F14] border-[#232B36] text-gray-400 hover:text-white'
-                  }`}
-                >
-                  Sem recorrência
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setTipoRecorrencia('continua')}
-                  className={`p-2.5 rounded-lg border text-xs font-semibold transition-all cursor-pointer ${
-                    tipoRecorrencia === 'continua'
-                      ? 'bg-[#1E2633] border-[#00D68F] text-white'
-                      : 'bg-[#0B0F14] border-[#232B36] text-gray-400 hover:text-white'
-                  }`}
-                >
-                  Mensal contínua
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setTipoRecorrencia('parcelada')}
-                  className={`p-2.5 rounded-lg border text-xs font-semibold transition-all cursor-pointer ${
-                    tipoRecorrencia === 'parcelada'
-                      ? 'bg-[#1E2633] border-[#00D68F] text-white'
-                      : 'bg-[#0B0F14] border-[#232B36] text-gray-400 hover:text-white'
-                  }`}
-                >
-                  Parcelado em N parcelas
-                </button>
-              </div>
-              {tipoRecorrencia === 'parcelada' && (
-                <div className="space-y-2">
-                  <div className="flex items-end gap-3">
+            {/* RECORRÊNCIA — acordeão discreto: recolhida com resumo, abre só ao usar.
+                Vale para crédito e débito (mesmo formulário). */}
+            <Accordion
+              type="single"
+              collapsible
+              value={recorrenciaAberta ? 'recorrencia' : ''}
+              onValueChange={(v) => setRecorrenciaAberta(v === 'recorrencia')}
+              className="rounded-xl border border-[#232B36] bg-[#0B0F14] px-4"
+            >
+              <AccordionItem value="recorrencia" className="border-0">
+                <AccordionTrigger className="py-3.5 hover:no-underline [&>svg]:text-[#00D68F] [&>svg]:w-5 [&>svg]:h-5">
+                  <span className="flex items-center gap-2 flex-wrap text-left">
+                    <Repeat className="w-4 h-4 text-[#00D68F]" />
+                    <span className="text-xs uppercase tracking-wider font-bold text-gray-300">
+                      Recorrência
+                    </span>
+                    <span className="text-[11px] text-gray-500 font-normal normal-case tracking-normal">
+                      {tipoRecorrencia === 'nenhuma'
+                        ? 'Sem recorrência — clique para agendar'
+                        : tipoRecorrencia === 'continua'
+                          ? 'Mensal contínua ativa'
+                          : `Parcelado em ${totalParcelas || 'N'} parcelas`}
+                    </span>
+                  </span>
+                </AccordionTrigger>
+                <AccordionContent className="pb-4 space-y-3">
+                  <p className="text-[11px] text-gray-500">
+                    Crédito ou débito — as parcelas futuras entram no Fluxo de Caixa.
+                  </p>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setTipoRecorrencia('nenhuma')}
+                      className={`p-2.5 rounded-lg border text-xs font-semibold transition-all cursor-pointer ${
+                        tipoRecorrencia === 'nenhuma'
+                          ? 'bg-[#1E2633] border-[#00D68F] text-white'
+                          : 'bg-[#141A22] border-[#232B36] text-gray-400 hover:text-white'
+                      }`}
+                    >
+                      Sem recorrência
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setTipoRecorrencia('continua')}
+                      className={`p-2.5 rounded-lg border text-xs font-semibold transition-all cursor-pointer ${
+                        tipoRecorrencia === 'continua'
+                          ? 'bg-[#1E2633] border-[#00D68F] text-white'
+                          : 'bg-[#141A22] border-[#232B36] text-gray-400 hover:text-white'
+                      }`}
+                    >
+                      Mensal contínua
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setTipoRecorrencia('parcelada')}
+                      className={`p-2.5 rounded-lg border text-xs font-semibold transition-all cursor-pointer ${
+                        tipoRecorrencia === 'parcelada'
+                          ? 'bg-[#1E2633] border-[#00D68F] text-white'
+                          : 'bg-[#141A22] border-[#232B36] text-gray-400 hover:text-white'
+                      }`}
+                    >
+                      Parcelado em N parcelas
+                    </button>
+                  </div>
+                  {tipoRecorrencia === 'parcelada' && (
+                    <div className="space-y-2">
+                      <div className="flex items-end gap-3">
+                        <div className="space-y-1">
+                          <Label
+                            htmlFor="totalParcelas"
+                            className="text-xs text-gray-400 font-medium"
+                          >
+                            Total de parcelas *
+                          </Label>
+                          <Input
+                            id="totalParcelas"
+                            type="number"
+                            inputMode="numeric"
+                            min={2}
+                            max={360}
+                            step={1}
+                            value={totalParcelas}
+                            onChange={(e) => setTotalParcelas(e.target.value)}
+                            placeholder="Ex: 12"
+                            className="w-32 bg-[#141A22] border-[#232B36] text-white font-mono"
+                          />
+                        </div>
+                        <p className="text-[11px] text-gray-500 pb-2.5">
+                          Valor informado = valor de CADA parcela, no dia{' '}
+                          {formatDateBR(dataLancamento)} e nos meses seguintes.
+                        </p>
+                      </div>
+                      {parcelaInfo && (
+                        <div className="flex items-start gap-2 rounded-md bg-[#00D68F]/10 border border-[#00D68F]/30 p-2.5">
+                          <CalendarClock className="w-3.5 h-3.5 text-[#00D68F] mt-0.5 shrink-0" />
+                          <p className="text-[11px] text-gray-300">
+                            {parcelaInfo.n} parcelas de {formatCurrency(valorParcela)} — total{' '}
+                            {formatCurrency(parcelaInfo.totalGeral)}; última em{' '}
+                            <b className="text-white">{parcelaInfo.mesUltima}</b>. O sistema avisa 1
+                            mês antes do encerramento.
+                          </p>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                  {tipoRecorrencia === 'continua' && (
+                    <p className="text-[11px] text-gray-500">
+                      Repete todo mês no mesmo dia, até você desativar em Configurações →
+                      Recorrentes.
+                    </p>
+                  )}
+                  {tipoRecorrencia !== 'nenhuma' && (
                     <div className="space-y-1">
-                      <Label htmlFor="totalParcelas" className="text-xs text-gray-400 font-medium">
-                        Total de parcelas *
+                      <Label
+                        htmlFor="observacaoRecorrente"
+                        className="text-xs text-gray-400 font-medium"
+                      >
+                        Observação da recorrência
                       </Label>
                       <Input
-                        id="totalParcelas"
-                        type="number"
-                        inputMode="numeric"
-                        min={2}
-                        max={360}
-                        step={1}
-                        value={totalParcelas}
-                        onChange={(e) => setTotalParcelas(e.target.value)}
-                        placeholder="Ex: 12"
-                        className="w-32 bg-[#141A22] border-[#232B36] text-white font-mono"
+                        id="observacaoRecorrente"
+                        value={observacaoRecorrente}
+                        onChange={(e) => setObservacaoRecorrente(e.target.value)}
+                        placeholder="Ex.: Boleto mensal do condomínio, contrato 2026/12..."
+                        className="bg-[#141A22] border-[#232B36] text-white"
                       />
-                    </div>
-                    <p className="text-[11px] text-gray-500 pb-2.5">
-                      Valor informado = valor de CADA parcela, no dia {formatDateBR(dataLancamento)}{' '}
-                      e nos meses seguintes.
-                    </p>
-                  </div>
-                  {parcelaInfo && (
-                    <div className="flex items-start gap-2 rounded-md bg-[#00D68F]/10 border border-[#00D68F]/30 p-2.5">
-                      <CalendarClock className="w-3.5 h-3.5 text-[#00D68F] mt-0.5 shrink-0" />
-                      <p className="text-[11px] text-gray-300">
-                        {parcelaInfo.n} parcelas de {formatCurrency(valorParcela)} — total{' '}
-                        {formatCurrency(parcelaInfo.totalGeral)}; última em{' '}
-                        <b className="text-white">{parcelaInfo.mesUltima}</b>. O sistema avisa 1 mês
-                        antes do encerramento.
+                      <p className="text-[11px] text-gray-500">
+                        Aparece em letra pequena na linha correspondente da Projeção Anual.
                       </p>
                     </div>
                   )}
-                </div>
-              )}
-              {tipoRecorrencia === 'continua' && (
-                <p className="text-[11px] text-gray-500">
-                  Repete todo mês no mesmo dia, até você desativar em Configurações → Recorrentes.
-                </p>
-              )}
-              {tipoRecorrencia !== 'nenhuma' && (
-                <div className="space-y-1">
-                  <Label
-                    htmlFor="observacaoRecorrente"
-                    className="text-xs text-gray-400 font-medium"
-                  >
-                    Observação da recorrência
-                  </Label>
-                  <Input
-                    id="observacaoRecorrente"
-                    value={observacaoRecorrente}
-                    onChange={(e) => setObservacaoRecorrente(e.target.value)}
-                    placeholder="Ex.: Boleto mensal do condomínio, contrato 2026/12..."
-                    className="bg-[#141A22] border-[#232B36] text-white"
-                  />
-                  <p className="text-[11px] text-gray-500">
-                    Aparece em letra pequena na linha correspondente da Projeção Anual.
-                  </p>
-                </div>
-              )}
-            </div>
+                </AccordionContent>
+              </AccordionItem>
+            </Accordion>
 
-            <div className="flex flex-col items-end gap-2 pt-4 border-t border-[#232B36]">
-              <div className="flex items-center gap-3">
-                <Button
-                  type="submit"
-                  disabled={
-                    saving || !selectedFinId || contasDoFinanceiro.length === 0 || semPlanoContas
-                  }
-                  className="bg-[#00D68F] hover:bg-[#00B97A] text-[#0B0F14] font-bold px-6 h-11 text-sm shadow-lg shadow-[#00D68F]/20 cursor-pointer"
-                >
-                  {saving ? (
+            {/* BARRA DE AÇÃO — resumo do lançamento antes de confirmar */}
+            <div className="rounded-xl border border-[#232B36] bg-[#141A22] p-4 flex flex-col md:flex-row md:items-center md:justify-between gap-3">
+              <div className="min-w-0" aria-live="polite">
+                <p className="text-[10px] uppercase tracking-wider text-gray-500 font-bold">
+                  Resumo do lançamento
+                </p>
+                <p className="text-sm font-semibold text-gray-200 flex items-center gap-2 flex-wrap mt-0.5">
+                  <span
+                    className={`px-2 py-0.5 rounded-full text-xs font-bold ${
+                      tipoLancamento === 'credito'
+                        ? 'bg-[#00D68F]/15 text-[#00D68F]'
+                        : 'bg-[#FF5C5C]/15 text-[#FF5C5C]'
+                    }`}
+                  >
+                    {resumoLancamento.tipo}
+                  </span>
+                  <span aria-hidden="true" className="text-gray-600">
+                    ·
+                  </span>
+                  <span className="truncate">{resumoLancamento.financeiro}</span>
+                  {resumoLancamento.valor && (
                     <>
-                      <Loader2 className="w-4 h-4 mr-2 animate-spin" />
-                      Gravando com Isolamento...
-                    </>
-                  ) : editandoId || editandoRecorrenteId ? (
-                    <>
-                      <CheckCircle2 className="w-4 h-4 mr-2" />
-                      Salvar Alterações
-                    </>
-                  ) : (
-                    <>
-                      <PlusCircle className="w-4 h-4 mr-2" />
-                      Salvar e Lançar Próximo
+                      <span aria-hidden="true" className="text-gray-600">
+                        ·
+                      </span>
+                      <span
+                        className={`font-mono ${
+                          tipoLancamento === 'credito' ? 'text-[#00D68F]' : 'text-[#FF5C5C]'
+                        }`}
+                      >
+                        {resumoLancamento.valor}
+                      </span>
                     </>
                   )}
-                </Button>
+                  {resumoLancamento.conta && (
+                    <>
+                      <span aria-hidden="true" className="text-gray-600">
+                        ·
+                      </span>
+                      <span className="truncate text-gray-400">Conta {resumoLancamento.conta}</span>
+                    </>
+                  )}
+                  <span aria-hidden="true" className="text-gray-600">
+                    ·
+                  </span>
+                  <span className="text-gray-500">{resumoLancamento.status}</span>
+                </p>
               </div>
+              <Button
+                type="submit"
+                disabled={
+                  saving || !selectedFinId || contasDoFinanceiro.length === 0 || semPlanoContas
+                }
+                className="bg-[#00D68F] hover:bg-[#00B97A] text-[#0B0F14] font-bold px-6 h-11 text-sm shadow-lg shadow-[#00D68F]/20 cursor-pointer shrink-0"
+              >
+                {saving ? (
+                  <>
+                    <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+                    Gravando com Isolamento...
+                  </>
+                ) : editandoId || editandoRecorrenteId ? (
+                  <>
+                    <CheckCircle2 className="w-4 h-4 mr-2" />
+                    Salvar Alterações
+                  </>
+                ) : (
+                  <>
+                    <PlusCircle className="w-4 h-4 mr-2" />
+                    Salvar e Lançar Próximo
+                  </>
+                )}
+              </Button>
             </div>
           </form>
         </CardContent>
