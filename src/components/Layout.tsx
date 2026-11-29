@@ -29,6 +29,7 @@ import {
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { AuthModal } from '@/components/AuthModal'
+import { AssistenteIA } from '@/components/AssistenteIA'
 
 export default function Layout() {
   const { user, signOut, loading: authLoading } = useAuth()
@@ -281,6 +282,9 @@ export default function Layout() {
           <Outlet context={{ reloadFinanceiros: loadFinanceiros }} />
         </div>
       </main>
+
+      {/* Assistente de IA (somente leitura) — visível em todas as telas logadas */}
+      <AssistenteIA />
     </div>
   )
 }
