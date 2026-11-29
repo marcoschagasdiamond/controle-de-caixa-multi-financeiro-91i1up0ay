@@ -128,9 +128,9 @@ export default function CelulaEditavelLancamento({
             }
           }}
           className={cn(
-            'rounded-md border bg-[#0B0F14] px-2 py-1 text-xs text-white',
+            'rounded-md border-2 bg-[#141A22] px-2 py-1 text-xs text-white',
             'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00D68F] focus-visible:border-[#00D68F]',
-            erro ? 'border-[#FF5C5C]' : 'border-[#00D68F]/60',
+            erro ? 'border-[#FF5C5C]' : 'border-[#2A3441]',
             tipo === 'data' && 'font-mono',
           )}
         />
@@ -154,9 +154,10 @@ export default function CelulaEditavelLancamento({
       onClick={iniciar}
       title={`Clique para editar ${nomeCampo.toLowerCase()}`}
       className={cn(
-        'rounded text-left w-full transition-colors hover:bg-[#1E2633] hover:text-white',
-        'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00D68F]',
-        'cursor-text px-1 -mx-1',
+        'rounded-md border border-[#2A3441] bg-[#141A22] text-left w-full',
+        'transition-colors hover:bg-[#1E2633] hover:border-[#3A4556] hover:text-white',
+        'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00D68F]/70 focus-visible:border-[#00D68F] focus-visible:ring-offset-1 focus-visible:ring-offset-[#0B0F14]',
+        'cursor-text px-1.5 py-0.5 -mx-1',
         className,
       )}
     >

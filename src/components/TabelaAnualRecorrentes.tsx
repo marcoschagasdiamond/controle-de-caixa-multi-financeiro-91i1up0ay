@@ -12,7 +12,8 @@ import { formatCurrency } from '@/lib/formatters'
 import { numeroParcela, recorrenteOcorreEm } from '@/lib/recorrentes'
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
-import { CalendarClock, Pencil, Trash2 } from 'lucide-react'
+import { CalendarClock, Pencil, Trash2, Pause } from 'lucide-react'
+import { cn } from '@/lib/utils'
 
 // Lançamentos avulsos (não recorrentes) por mês do ano: receitas positivas,
 // despesas negativas — MESMA convenção das outras linhas da projeção.
@@ -105,6 +106,7 @@ interface LinhaProjecao {
   parcelasNumeros?: (number | null)[]
   parcelaTotal?: number // M de "N/M" (só nas linhas de parcelado)
   observacao?: string | null // texto discreto sob o rótulo da linha
+  ativa: boolean // false = recorrente pausado (aparece leve, fora dos totais)
 }
 
 interface Props {
@@ -192,7 +194,8 @@ export default function TabelaAnualRecorrentes({
     const saida: LinhaProjecao[] = []
 
     for (const r of recorrentesVisiveis) {
-      if (!r.ativo) continue
+      // Pausados (r.ativo = false) continuam na lista — exibidos visualmente
+      // leves, com badge "Pausado" — mas NÃO entram nos totais dos meses.
       const fin = financeiros.find((f) => f.id === r.financeiro_id)
       const nomeFin = fin ? fin.nome : '—'
       const parcelado = !!r.total_parcelas && r.total_parcelas > 0
@@ -222,6 +225,7 @@ export default function TabelaAnualRecorrentes({
           parcelado: true,
           parcelasNumeros,
           parcelaTotal: r.total_parcelas,
+          ativa: r.ativo,
         })
         continue
       }
@@ -240,6 +244,7 @@ export default function TabelaAnualRecorrentes({
         tipo: r.tipo,
         valores,
         parcelado: false,
+        ativa: r.ativo,
       })
     }
 
@@ -259,6 +264,7 @@ export default function TabelaAnualRecorrentes({
     const despesas = Array.from({ length: 12 }, () => 0)
     const receitas = Array.from({ length: 12 }, () => 0)
     for (const l of linhas) {
+      if (!l.ativa) continue // pausado não alimenta os totais
       const alvo = l.tipo === 'credito' ? receitas : despesas
       l.valores.forEach((v, m) => {
         alvo[m] += v
@@ -325,10 +331,16 @@ export default function TabelaAnualRecorrentes({
           </CardTitle>
           <div className="flex items-center gap-2">
             <Badge className="bg-[#FF5C5C]/15 text-[#FF5C5C] border border-[#FF5C5C]/40 text-[10px]">
-              Despesas {formatCurrency(totalAnoDespesas)}
+              Despesas{' '}
+              <span className="font-mono font-bold">
+                {formatCurrency(totalAnoDespesas).replace('R$', '').trim()}
+              </span>
             </Badge>
             <Badge className="bg-[#00D68F]/15 text-[#00D68F] border border-[#00D68F]/40 text-[10px]">
-              Receitas {formatCurrency(totalAnoReceitas)}
+              Receitas{' '}
+              <span className="font-mono font-bold">
+                {formatCurrency(totalAnoReceitas).replace('R$', '').trim()}
+              </span>
             </Badge>
           </div>
         </div>
@@ -342,7 +354,7 @@ export default function TabelaAnualRecorrentes({
                   Recorrente / Parcelado
                 </th>
                 {MESES.map((m) => (
-                  <th key={m} className="py-2.5 px-2 text-center" scope="col">
+                  <th key={m} className="py-2.5 px-3 text-center min-w-[76px]" scope="col">
                     {m}
                   </th>
                 ))}
@@ -358,11 +370,30 @@ export default function TabelaAnualRecorrentes({
               {linhas.map((l) => {
                 const totalLinha = l.valores.reduce((a, b) => a + b, 0)
                 const recorrente = recorrentePorLinha.get(l.id)
+                const ativa = l.ativa
                 return (
-                  <tr key={l.id} className="hover:bg-[#1A222D]/50 transition-colors">
-                    <td className="py-2.5 px-4 sticky left-0 bg-[#141A22]">
+                  <tr
+                    key={l.id}
+                    className={cn(
+                      'transition-colors hover:bg-[#1A222D]/50',
+                      ativa ? 'bg-[#141A22]' : 'bg-[#0B0F14]/40',
+                    )}
+                  >
+                    <td
+                      className={cn(
+                        'py-2.5 px-4 sticky left-0',
+                        ativa ? 'bg-[#141A22]' : 'bg-[#0B0F14]',
+                      )}
+                    >
                       <div className="flex items-center gap-1.5">
-                        <span className="font-medium text-white text-xs">{l.desc}</span>
+                        <span
+                          className={cn(
+                            'font-medium text-xs',
+                            ativa ? 'text-white' : 'text-gray-500',
+                          )}
+                        >
+                          {l.desc}
+                        </span>
                         {l.parcelado && (
                           <Badge className="bg-[#7C5CFF]/15 text-[#7C5CFF] border border-[#7C5CFF]/40 text-[9px] uppercase tracking-wide">
                             Parcelado
@@ -377,7 +408,7 @@ export default function TabelaAnualRecorrentes({
                       ) : null}
                       {l.observacao ? (
                         <div
-                          className="text-[10px] text-gray-400 italic truncate max-w-[240px]"
+                          className="text-[10px] text-gray-500 italic truncate max-w-[240px]"
                           title={l.observacao}
                         >
                           {l.observacao}
@@ -386,10 +417,22 @@ export default function TabelaAnualRecorrentes({
                       <div className="text-[10px] text-gray-500 flex items-center gap-1.5">
                         <span>{l.fin}</span>
                         <span
-                          className={l.tipo === 'credito' ? 'text-[#00D68F]' : 'text-[#FF5C5C]'}
+                          className={cn(
+                            'font-semibold',
+                            l.tipo === 'credito' ? 'text-[#00D68F]' : 'text-[#FF5C5C]',
+                          )}
                         >
                           · {l.tipo === 'credito' ? 'receita' : 'despesa'}
                         </span>
+                        {!ativa && (
+                          <span
+                            className="ml-1 inline-flex items-center gap-1 rounded-full border border-[#232B36] bg-[#0B0F14] px-1.5 py-px text-[9px] uppercase tracking-wide text-gray-500"
+                            title="Pausado — não entra na projeção do Fluxo de Caixa"
+                          >
+                            <Pause className="w-2.5 h-2.5" aria-hidden="true" />
+                            Pausado
+                          </span>
+                        )}
                       </div>
                     </td>
                     {l.valores.map((v, m) => {
@@ -397,13 +440,15 @@ export default function TabelaAnualRecorrentes({
                       return (
                         <td
                           key={m}
-                          className={`py-2.5 px-2 text-center font-mono text-[11px] whitespace-nowrap ${
+                          className={cn(
+                            'py-2.5 px-3 text-center font-mono text-[11px] whitespace-nowrap min-w-[76px]',
+                            !ativa && 'opacity-50',
                             v === 0
                               ? 'text-gray-700'
                               : l.tipo === 'credito'
-                                ? 'text-[#00D68F]'
-                                : 'text-[#FF5C5C]'
-                          }`}
+                                ? 'text-[#00D68F] font-semibold'
+                                : 'text-[#FF5C5C] font-semibold',
+                          )}
                         >
                           {v === 0 ? (
                             '—'
@@ -421,9 +466,11 @@ export default function TabelaAnualRecorrentes({
                       )
                     })}
                     <td
-                      className={`py-2.5 px-4 text-right font-mono text-xs font-bold whitespace-nowrap ${
-                        l.tipo === 'credito' ? 'text-[#00D68F]' : 'text-[#FF5C5C]'
-                      }`}
+                      className={cn(
+                        'py-2.5 px-4 text-right font-mono text-xs font-bold whitespace-nowrap',
+                        !ativa && 'opacity-50',
+                        l.tipo === 'credito' ? 'text-[#00D68F]' : 'text-[#FF5C5C]',
+                      )}
                     >
                       {formatCurrency(totalLinha)}
                     </td>

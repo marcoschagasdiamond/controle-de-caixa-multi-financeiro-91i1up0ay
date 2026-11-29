@@ -5,6 +5,8 @@ import { Financeiro, PlanoConta, RecebivelOcorrencia, RecebivelSemData } from '@
 import { formatCurrency, formatDateBR, getTodayISODate } from '@/lib/formatters'
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
+import { cn } from '@/lib/utils'
+import { diasAtraso as calcDiasAtraso, diasEntre } from '@/lib/vencimento'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Badge } from '@/components/ui/badge'
@@ -859,12 +861,21 @@ export function RecebiveisSemData({
         <CardHeader className="pb-3 border-b border-[#232B36] flex flex-row items-center justify-between">
           <CardTitle className="text-base font-bold text-white flex items-center gap-2">
             <Hourglass className="w-4 h-4 text-amber-400" aria-hidden="true" />
-            Pendentes ({itensPendentes.length})
+            Pendentes
+            <Badge
+              variant="outline"
+              className="text-[10px] font-mono font-bold border-[#2A3441] bg-[#0B0F14] text-gray-300"
+            >
+              {itensPendentes.length}
+            </Badge>
           </CardTitle>
-          <span className="text-xs text-gray-400 font-mono">
-            Total: {formatCurrency(totalPendente)}
+          <span className="text-xs text-gray-300 font-semibold">
+            Total:{' '}
+            <span className="font-mono font-bold text-base text-[#00D68F]">
+              {formatCurrency(totalPendente)}
+            </span>
             {financeiroFiltro && (
-              <span className="text-gray-500 font-sans"> · {financeiroFiltro.nome}</span>
+              <span className="text-gray-500 font-normal"> · {financeiroFiltro.nome}</span>
             )}
           </span>
         </CardHeader>
@@ -967,25 +978,46 @@ export function RecebiveisSemData({
             <div className="divide-y divide-[#232B36]">
               {itensPendentes.map(({ recebivel: r, ocorrencia }) => {
                 const fin = financeiros.find((f) => f.id === r.financeiro_id)
+                // Hierarquia visual: pendência com previsão vencida fica em
+                // destaque vermelho; o resto fica mais leve.
+                const dataRef = ocorrencia?.data_prevista || r.data_prevista || null
+                const emAtraso = dataRef ? diasEntre(dataRef, getTodayISODate()) > 0 : false
+                const diasAtraso = dataRef ? calcDiasAtraso(getTodayISODate(), dataRef) : 0
                 return (
                   <div
                     key={ocorrencia ? `oc-${ocorrencia.id}` : r.id}
-                    className="p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                    className={cn(
+                      'p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 transition-colors',
+                      emAtraso
+                        ? 'bg-[#FF5C5C]/10 border-l-4 border-[#FF5C5C]'
+                        : 'bg-[#141A22]/60 border-l-2 border-transparent',
+                    )}
                   >
                     <div className="min-w-0">
-                      <div className="font-semibold text-white text-sm flex items-center gap-1.5 flex-wrap">
+                      <div className="font-semibold text-sm flex items-center gap-1.5 flex-wrap">
                         {iconeGatilho(r)}
-                        {r.descricao}
+                        <span className={emAtraso ? 'text-white' : 'text-gray-300'}>
+                          {r.descricao}
+                        </span>
                         {ocorrencia && (
                           <Badge
                             variant="outline"
-                            className="text-[9px] py-0 px-1 font-mono border-amber-400/60 text-amber-400"
+                            className="text-[9px] py-0 px-1.5 font-mono font-bold uppercase tracking-wide border-[#2A3441] bg-[#0B0F14] text-gray-300"
                           >
                             parcela {ocorrencia.numero}/{r.recorrencia_meses ?? '?'}
                           </Badge>
                         )}
+                        {emAtraso && (
+                          <Badge
+                            variant="outline"
+                            className="text-[9px] py-0.5 px-1.5 font-bold uppercase tracking-wide border-[#FF5C5C]/60 bg-[#FF5C5C]/15 text-[#FF5C5C]"
+                          >
+                            <AlertTriangle className="w-2.5 h-2.5 mr-1" aria-hidden="true" />
+                            {diasAtraso === 1 ? '1 dia de atraso' : `${diasAtraso} dias de atraso`}
+                          </Badge>
+                        )}
                       </div>
-                      <div className="text-[11px] text-gray-400 flex items-center gap-2 mt-0.5 flex-wrap">
+                      <div className="text-[11px] text-gray-500 flex items-center gap-2 mt-0.5 flex-wrap">
                         <span>{labelGatilho(r)}</span>
                         {(ocorrencia?.data_prevista || r.data_prevista) && (
                           <>
@@ -1036,7 +1068,7 @@ export function RecebiveisSemData({
                       </div>
                       {r.observacao && (
                         <div
-                          className="text-[11px] text-gray-500 mt-1 max-w-xl truncate"
+                          className="text-[10px] text-gray-600 italic mt-1 max-w-xl truncate"
                           title={r.observacao}
                         >
                           {r.observacao}
@@ -1044,7 +1076,16 @@ export function RecebiveisSemData({
                       )}
                     </div>
                     <div className="flex items-center gap-2 flex-shrink-0">
-                      <span className="font-mono font-bold text-[#00D68F] text-sm">
+                      <span
+                        className={cn(
+                          'font-mono font-bold text-base whitespace-nowrap',
+                          emAtraso ? 'text-[#FF5C5C]' : 'text-[#00D68F]',
+                        )}
+                        title={
+                          emAtraso ? 'Previsão vencida — definir data na ação ao lado' : undefined
+                        }
+                      >
+                        {emAtraso ? '⚠ ' : ''}
                         {formatCurrency(Number(r.valor_total))}
                       </span>
                       <Button

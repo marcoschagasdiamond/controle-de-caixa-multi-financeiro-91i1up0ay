@@ -54,6 +54,11 @@ import {
   StickyNote,
   IdCard,
   Building,
+  TrendingUp,
+  TrendingDown,
+  Coins,
+  ReceiptText,
+  MousePointerClick,
 } from 'lucide-react'
 import {
   Accordion,
@@ -2063,12 +2068,18 @@ export default function LancamentosPage() {
       <Card className="bg-[#141A22] border-[#232B36] text-white shadow-xl">
         <CardHeader className="pb-4 border-b border-[#232B36]">
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-            <div className="flex items-center gap-2 flex-wrap">
-              <CardTitle className="text-lg font-bold text-white">Extrato de Lançamentos</CardTitle>
-              <Badge variant="outline" className="border-[#232B36] text-gray-400 text-xs">
-                {lancamentosFiltrados.length} registros
-              </Badge>
-              <span className="text-[11px] text-gray-500">
+            <div className="flex flex-col gap-2">
+              <div className="flex items-center gap-2 flex-wrap">
+                <CardTitle className="text-lg font-bold text-white flex items-center gap-2">
+                  <ReceiptText className="w-5 h-5 text-[#00D68F]" aria-hidden="true" />
+                  Extrato de Lançamentos
+                </CardTitle>
+                <Badge variant="outline" className="border-[#232B36] text-gray-400 text-xs">
+                  {lancamentosFiltrados.length} registros
+                </Badge>
+              </div>
+              <span className="text-[11px] text-gray-500 flex items-center gap-1.5">
+                <MousePointerClick className="w-3.5 h-3.5 text-gray-500" aria-hidden="true" />
                 Clique em data, descrição, valor, vencimento ou observação para editar na hora;
                 clique no status para alternar previsto/realizado.
               </span>
@@ -2254,14 +2265,19 @@ export default function LancamentosPage() {
         <CardContent className="p-0">
           <div className="overflow-x-auto">
             <table className="w-full text-left text-sm text-gray-300">
-              <thead className="bg-[#0B0F14] border-b border-[#232B36] text-xs text-gray-400 uppercase tracking-wider font-semibold">
+              <thead className="bg-[#0B0F14] border-b border-[#2A3441] text-xs text-gray-400 uppercase tracking-wider font-semibold">
                 <tr>
                   <th className="py-3 px-4">Data</th>
                   <th className="py-3 px-4">Financeiro</th>
                   <th className="py-3 px-4">Descrição</th>
                   <th className="py-3 px-4">Categoria / Conta</th>
                   <th className="py-3 px-4 text-center">Status</th>
-                  <th className="py-3 px-4 text-right">Valor</th>
+                  <th className="py-3 px-4 text-right">
+                    <span className="inline-flex items-center gap-1.5">
+                      <Coins className="w-3.5 h-3.5 text-[#00D68F]" aria-hidden="true" />
+                      Valor
+                    </span>
+                  </th>
                   <th className="py-3 px-4 text-center">Ações</th>
                 </tr>
               </thead>
@@ -2272,7 +2288,10 @@ export default function LancamentosPage() {
                 {contasParaLinhasSaldo.map((c) => {
                   const fin = financeiros.find((f) => f.id === c.financeiro_id)
                   return (
-                    <tr key={`saldo-inicial-${c.id}`} className="bg-[#0E141D]">
+                    <tr
+                      key={`saldo-inicial-${c.id}`}
+                      className="bg-[#0E141D] border-b border-[#232B36]"
+                    >
                       <td className="py-3 px-4 text-xs text-gray-600 font-mono italic">—</td>
                       <td className="py-3 px-4 text-xs text-gray-600 italic">
                         {fin ? fin.nome : '—'}
@@ -2287,7 +2306,7 @@ export default function LancamentosPage() {
                         Saldo de abertura da conta
                       </td>
                       <td className="py-3 px-4 text-center">
-                        <span className="inline-flex items-center text-[11px] italic text-gray-500 border border-[#232B36] px-2 py-0.5 rounded-full">
+                        <span className="inline-flex items-center text-[10px] italic uppercase tracking-wide text-gray-500 border border-[#232B36] px-2 py-0.5 rounded-full bg-[#0B0F14]">
                           Abertura
                         </span>
                       </td>
@@ -2312,7 +2331,10 @@ export default function LancamentosPage() {
                     const isCredito = item.tipo === 'credito'
 
                     return (
-                      <tr key={item.id} className="hover:bg-[#1A222D]/50 transition-colors">
+                      <tr
+                        key={item.id}
+                        className="bg-[#141A22] border border-[#2A3441] hover:bg-[#1A222D]/60 hover:border-[#3A4556] transition-colors"
+                      >
                         <td className="py-3 px-4 whitespace-nowrap font-mono text-xs text-gray-400">
                           {podeEditarInline(item) ? (
                             <CelulaEditavelLancamento
@@ -2422,15 +2444,19 @@ export default function LancamentosPage() {
                               aria-label={`Alternar status de ${item.descricao || item.data} (atual: ${item.status})`}
                               disabled={idSalvandoStatus === item.id}
                               onClick={() => alternarStatus(item)}
-                              className="inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-full border cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00D68F] disabled:opacity-60"
+                              className="inline-flex items-center gap-1 text-[11px] font-bold px-2.5 py-1 rounded-full border uppercase tracking-wide cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00D68F]/60 focus-visible:ring-offset-2 focus-visible:ring-offset-[#141A22] disabled:opacity-60"
                               style={
                                 item.status === 'realizado'
                                   ? {
                                       color: '#00D68F',
-                                      backgroundColor: '#00D68F1A',
-                                      borderColor: '#00D68F33',
+                                      backgroundColor: '#00D68F26',
+                                      borderColor: '#00D68F4D',
                                     }
-                                  : undefined
+                                  : {
+                                      color: '#FBBF24',
+                                      backgroundColor: '#FBBF2414',
+                                      borderColor: '#FBBF2440',
+                                    }
                               }
                             >
                               {idSalvandoStatus === item.id ? (
@@ -2451,7 +2477,7 @@ export default function LancamentosPage() {
                             <span
                               role="img"
                               aria-label="Realizado"
-                              className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#00D68F] bg-[#00D68F]/10 px-2 py-0.5 rounded-full border border-[#00D68F]/20"
+                              className="inline-flex items-center gap-1 text-[11px] font-bold uppercase tracking-wide text-[#00D68F] bg-[#00D68F]/15 px-2.5 py-1 rounded-full border border-[#00D68F]/30"
                             >
                               <CheckCircle2 className="w-3 h-3" aria-hidden="true" />
                               Realizado
@@ -2460,7 +2486,7 @@ export default function LancamentosPage() {
                             <span
                               role="img"
                               aria-label="Previsto"
-                              className="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-400 bg-amber-400/10 px-2 py-0.5 rounded-full border border-amber-400/20"
+                              className="inline-flex items-center gap-1 text-[11px] font-bold uppercase tracking-wide text-amber-400 bg-amber-400/15 px-2.5 py-1 rounded-full border border-amber-400/30"
                             >
                               <Clock className="w-3 h-3" aria-hidden="true" />
                               Previsto
@@ -2519,14 +2545,17 @@ export default function LancamentosPage() {
                 <tr>
                   <td
                     colSpan={5}
-                    className="py-2.5 px-4 text-right text-xs uppercase tracking-wide text-gray-400 font-semibold"
+                    className="py-2.5 px-4 text-right text-[11px] uppercase tracking-wide text-gray-400 font-semibold"
                   >
-                    Total de Créditos{' '}
-                    <span className="normal-case font-normal">
-                      (saldos iniciais + entradas realizadas)
+                    <span className="inline-flex items-center gap-1.5">
+                      <TrendingUp className="w-3.5 h-3.5 text-[#00D68F]" aria-hidden="true" />
+                      Total de Créditos
+                      <span className="normal-case font-normal">
+                        (saldos iniciais + entradas realizadas)
+                      </span>
                     </span>
                   </td>
-                  <td className="py-2.5 px-4 text-right font-mono font-bold text-[#00D68F] whitespace-nowrap">
+                  <td className="py-2.5 px-4 text-right font-mono font-bold text-base text-[#00D68F] whitespace-nowrap">
                     + {formatCurrency(totaisExtrato.creditos)}
                   </td>
                   <td aria-hidden="true" />
@@ -2534,17 +2563,20 @@ export default function LancamentosPage() {
                 <tr>
                   <td
                     colSpan={5}
-                    className="py-2.5 px-4 text-right text-xs uppercase tracking-wide text-gray-400 font-semibold"
+                    className="py-2.5 px-4 text-right text-[11px] uppercase tracking-wide text-gray-400 font-semibold"
                   >
-                    Total de Débitos{' '}
-                    <span className="normal-case font-normal">(saídas realizadas)</span>
+                    <span className="inline-flex items-center gap-1.5">
+                      <TrendingDown className="w-3.5 h-3.5 text-[#FF5C5C]" aria-hidden="true" />
+                      Total de Débitos
+                      <span className="normal-case font-normal">(saídas realizadas)</span>
+                    </span>
                   </td>
-                  <td className="py-2.5 px-4 text-right font-mono font-bold text-[#FF5C5C] whitespace-nowrap">
+                  <td className="py-2.5 px-4 text-right font-mono font-bold text-base text-[#FF5C5C] whitespace-nowrap">
                     − {formatCurrency(totaisExtrato.debitos)}
                   </td>
                   <td aria-hidden="true" />
                 </tr>
-                <tr className="border-t border-[#232B36]">
+                <tr className="border-t border-[#2A3441] bg-[#0E141D]">
                   <td colSpan={5} className="py-3 px-4 text-right text-white font-bold text-sm">
                     Saldo Atual{' '}
                     <span className="font-normal text-xs text-gray-400">
@@ -2552,8 +2584,8 @@ export default function LancamentosPage() {
                     </span>
                   </td>
                   <td
-                    className={`py-3 px-4 text-right font-mono font-bold whitespace-nowrap ${
-                      totaisExtrato.saldoAtual < 0 ? 'text-[#FF5C5C]' : 'text-white'
+                    className={`py-3 px-4 text-right font-mono font-bold text-base whitespace-nowrap ${
+                      totaisExtrato.saldoAtual < 0 ? 'text-[#FF5C5C]' : 'text-[#00D68F]'
                     }`}
                   >
                     {formatCurrency(totaisExtrato.saldoAtual)}
