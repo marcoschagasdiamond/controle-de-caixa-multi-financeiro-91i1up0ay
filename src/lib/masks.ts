@@ -195,3 +195,8 @@ export function mascararPlaca(entrada: string): string {
   const a = alnumDe(entrada).slice(0, 7)
   return a.length > 3 ? `${a.slice(0, 3)}-${a.slice(3)}` : a
 }
+
+/** Placa plausível: 7 alfanuméricos (antiga ABC-1234 ou Mercosul ABC1D23) */
+export function validarPlaca(entrada: string): boolean {
+  return /^[A-Z]{3}\d[A-Z0-9]\d{2}$/.test(alnumDe(entrada))
+}

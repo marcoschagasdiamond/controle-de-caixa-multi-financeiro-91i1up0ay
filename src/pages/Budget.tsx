@@ -12,7 +12,8 @@ import { baixarCSV, valorCSV } from '@/lib/csv'
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
-import { Input } from '@/components/ui/input'
+import { parseValorBR, numeroParaMoedaInput } from '@/lib/masks'
+import { InputValor } from '@/components/MaskedInputs'
 import {
   PieChart,
   Calendar,
@@ -192,7 +193,7 @@ export default function BudgetPage() {
   // Salvar valor orçado editado na célula
   const handleSaveCell = async (planoId: string) => {
     if (!selectedFinId || !selectedMes) return
-    const num = parseFloat(editValue.replace(',', '.'))
+    const num = parseValorBR(editValue)
     if (isNaN(num) || num < 0) {
       toast({
         variant: 'destructive',
@@ -469,13 +470,13 @@ export default function BudgetPage() {
                         <td className="py-3 px-4 text-right font-mono text-xs">
                           {isEditing ? (
                             <div className="flex items-center justify-end gap-1">
-                              <Input
-                                type="text"
+                              <InputValor
                                 autoFocus
                                 aria-label="Editar valor do orçamento"
+                                prefixo={false}
                                 value={editValue}
-                                onChange={(e) => setEditValue(e.target.value)}
-                                className="w-24 h-7 text-right bg-[#0B0F14] border-[#00D68F] text-xs font-mono text-white p-1"
+                                onValueChange={setEditValue}
+                                className="w-24 h-7 text-right bg-[#0B0F14] border-[#00D68F] text-xs text-white p-1"
                               />
                               <Button
                                 size="icon"
@@ -497,7 +498,7 @@ export default function BudgetPage() {
                               aria-label={`Editar valor orçado de ${linha.plano.descricao}`}
                               onClick={() => {
                                 setEditingPlanoId(linha.plano.id)
-                                setEditValue(String(linha.orcado || '0'))
+                                setEditValue(numeroParaMoedaInput(linha.orcado) || '')
                               }}
                               className="group flex items-center justify-end gap-1.5 w-full hover:text-[#00D68F] transition-colors cursor-pointer"
                             >

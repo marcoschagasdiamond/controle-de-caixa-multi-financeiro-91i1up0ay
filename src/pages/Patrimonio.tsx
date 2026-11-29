@@ -23,6 +23,14 @@ import type { PatrimonioBem, PatrimonioTipoBem, Financeiro } from '@/types/finan
 import { textoCasaBusca } from '@/lib/buscaTexto'
 import { formatCurrency, formatDateBR, getTodayISODate } from '@/lib/formatters'
 import { baixarCSV, valorCSV } from '@/lib/csv'
+import { parseValorBR, numeroParaMoedaInput } from '@/lib/masks'
+import {
+  InputValor,
+  InputData,
+  InputDigitos,
+  InputDecimal,
+  InputPlaca,
+} from '@/components/MaskedInputs'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
@@ -221,13 +229,16 @@ export default function PatrimonioPage() {
       endereco: b.endereco || '',
       matricula_imovel: b.matricula_imovel || '',
       documento: b.documento || '',
-      valor_aquisicao: String(b.valor_aquisicao ?? ''),
+      valor_aquisicao: numeroParaMoedaInput(Number(b.valor_aquisicao)),
       data_aquisicao: b.data_aquisicao?.slice(0, 10) || getTodayISODate(),
       financeiro: b.financeiro_id,
       descricao: b.descricao || '',
       forma_pagamento: b.forma_pagamento || '',
-      valor_mercado: b.valor_mercado != null ? String(b.valor_mercado) : '',
-      taxa_depreciacao_anual: String((Number(b.taxa_depreciacao_anual) || 0) * 100),
+      valor_mercado: b.valor_mercado != null ? numeroParaMoedaInput(Number(b.valor_mercado)) : '',
+      taxa_depreciacao_anual: String((Number(b.taxa_depreciacao_anual) || 0) * 100).replace(
+        '.',
+        ',',
+      ),
       status: b.status,
       observacao: b.observacao || '',
     })
@@ -247,7 +258,7 @@ export default function PatrimonioPage() {
       toast({ title: 'Informe o nome do bem', variant: 'destructive' })
       return
     }
-    const valor = Number(form.valor_aquisicao.replace(',', '.'))
+    const valor = parseValorBR(form.valor_aquisicao)
     if (!form.financeiro) {
       toast({ title: 'Selecione a empresa (financeiro) dona do bem', variant: 'destructive' })
       return
@@ -271,7 +282,7 @@ export default function PatrimonioPage() {
         marca: form.marca?.trim() || null,
         modelo: form.modelo?.trim() || null,
         numero_serie: form.numero_serie?.trim() || null,
-        placa: form.placa?.trim().toUpperCase() || null,
+        placa: form.placa?.trim().replace(/-/g, '').toUpperCase() || null,
         renavam: form.renavam?.trim() || null,
         ano_fabricacao: form.ano_fabricacao ? Number(form.ano_fabricacao) : null,
         endereco: form.endereco?.trim() || null,
@@ -280,8 +291,8 @@ export default function PatrimonioPage() {
         valor_aquisicao: valor,
         data_aquisicao: form.data_aquisicao || getTodayISODate(),
         forma_pagamento: form.forma_pagamento?.trim() || null,
-        valor_mercado: form.valor_mercado ? Number(form.valor_mercado.replace(',', '.')) : null,
-        taxa_depreciacao_anual: (Number(form.taxa_depreciacao_anual.replace(',', '.')) || 0) / 100,
+        valor_mercado: form.valor_mercado ? parseValorBR(form.valor_mercado) : null,
+        taxa_depreciacao_anual: (parseValorBR(form.taxa_depreciacao_anual) || 0) / 100,
         status: form.status,
         observacao: form.observacao?.trim() || null,
       }
@@ -759,24 +770,22 @@ export default function PatrimonioPage() {
                 <Label htmlFor="pat-valor" className="text-xs text-gray-400">
                   Valor de aquisição (R$) <span className="text-[#FF5C5C]">*</span>
                 </Label>
-                <Input
+                <InputValor
                   id="pat-valor"
                   value={form.valor_aquisicao}
-                  inputMode="decimal"
-                  onChange={(e) => setForm((f) => ({ ...f, valor_aquisicao: e.target.value }))}
+                  onValueChange={(v) => setForm((f) => ({ ...f, valor_aquisicao: v }))}
                   placeholder="0,00"
-                  className="bg-[#0B0F14] border-[#2A3441] text-white font-mono focus-visible:ring-[#00D68F]/25"
+                  className="bg-[#0B0F14] border-[#2A3441] text-white focus-visible:ring-[#00D68F]/25"
                 />
               </div>
               <div className="space-y-1.5">
                 <Label htmlFor="pat-data" className="text-xs text-gray-400">
                   Data de aquisição <span className="text-[#FF5C5C]">*</span>
                 </Label>
-                <Input
+                <InputData
                   id="pat-data"
-                  type="date"
                   value={form.data_aquisicao}
-                  onChange={(e) => setForm((f) => ({ ...f, data_aquisicao: e.target.value }))}
+                  onValueChange={(iso) => setForm((f) => ({ ...f, data_aquisicao: iso }))}
                   className="bg-[#0B0F14] border-[#2A3441] text-white focus-visible:ring-[#00D68F]/25"
                 />
               </div>
@@ -784,14 +793,11 @@ export default function PatrimonioPage() {
                 <Label htmlFor="pat-taxa" className="text-xs text-gray-400">
                   Depreciação anual (%)
                 </Label>
-                <Input
+                <InputDecimal
                   id="pat-taxa"
                   value={form.taxa_depreciacao_anual}
-                  inputMode="decimal"
-                  onChange={(e) =>
-                    setForm((f) => ({ ...f, taxa_depreciacao_anual: e.target.value }))
-                  }
-                  className="bg-[#0B0F14] border-[#2A3441] text-white font-mono focus-visible:ring-[#00D68F]/25"
+                  onValueChange={(v) => setForm((f) => ({ ...f, taxa_depreciacao_anual: v }))}
+                  className="bg-[#0B0F14] border-[#2A3441] text-white focus-visible:ring-[#00D68F]/25"
                 />
               </div>
               <div className="space-y-1.5">
@@ -824,25 +830,22 @@ export default function PatrimonioPage() {
                     <Label htmlFor="pat-placa" className="text-xs text-gray-400">
                       Placa
                     </Label>
-                    <Input
+                    <InputPlaca
                       id="pat-placa"
                       value={form.placa}
-                      onChange={(e) =>
-                        setForm((f) => ({ ...f, placa: e.target.value.toUpperCase() }))
-                      }
+                      onValueChange={(v) => setForm((f) => ({ ...f, placa: v }))}
                       autoComplete="off"
-                      className="bg-[#0B0F14] border-[#2A3441] text-white uppercase font-mono focus-visible:ring-[#00D68F]/25"
+                      className="bg-[#0B0F14] border-[#2A3441] text-white focus-visible:ring-[#00D68F]/25"
                     />
                   </div>
                   <div className="space-y-1.5">
                     <Label htmlFor="pat-renavam" className="text-xs text-gray-400">
                       RENAVAM
                     </Label>
-                    <Input
+                    <InputDigitos
                       id="pat-renavam"
                       value={form.renavam}
-                      onChange={(e) => setForm((f) => ({ ...f, renavam: e.target.value }))}
-                      inputMode="numeric"
+                      onValueChange={(v) => setForm((f) => ({ ...f, renavam: v }))}
                       autoComplete="off"
                       className="bg-[#0B0F14] border-[#2A3441] text-white focus-visible:ring-[#00D68F]/25"
                     />
@@ -851,11 +854,11 @@ export default function PatrimonioPage() {
                     <Label htmlFor="pat-ano" className="text-xs text-gray-400">
                       Ano de fabricação
                     </Label>
-                    <Input
+                    <InputDigitos
                       id="pat-ano"
                       value={form.ano_fabricacao}
-                      onChange={(e) => setForm((f) => ({ ...f, ano_fabricacao: e.target.value }))}
-                      inputMode="numeric"
+                      onValueChange={(v) => setForm((f) => ({ ...f, ano_fabricacao: v }))}
+                      maxLength={4}
                       autoComplete="off"
                       className="bg-[#0B0F14] border-[#2A3441] text-white focus-visible:ring-[#00D68F]/25"
                     />
@@ -959,12 +962,11 @@ export default function PatrimonioPage() {
                 <Label htmlFor="pat-mercado" className="text-xs text-gray-400">
                   Valor de mercado (opcional)
                 </Label>
-                <Input
+                <InputValor
                   id="pat-mercado"
                   value={form.valor_mercado}
-                  inputMode="decimal"
-                  onChange={(e) => setForm((f) => ({ ...f, valor_mercado: e.target.value }))}
-                  className="bg-[#0B0F14] border-[#2A3441] text-white font-mono focus-visible:ring-[#00D68F]/25"
+                  onValueChange={(v) => setForm((f) => ({ ...f, valor_mercado: v }))}
+                  className="bg-[#0B0F14] border-[#2A3441] text-white focus-visible:ring-[#00D68F]/25"
                 />
               </div>
               <div className="space-y-1.5 md:col-span-2">

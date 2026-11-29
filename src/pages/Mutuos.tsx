@@ -3,6 +3,8 @@ import { FinanceiroService } from '@/services/financeiro'
 import { Financeiro, ContaBancaria, Mutuo } from '@/types/financeiro'
 import { formatCurrency, formatDateBR, getTodayISODate } from '@/lib/formatters'
 import { baixarCSV, valorCSV } from '@/lib/csv'
+import { parseValorBR } from '@/lib/masks'
+import { InputValor, InputDecimal } from '@/components/MaskedInputs'
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -110,7 +112,7 @@ export default function MutuosPage() {
       return
     }
 
-    const valorNum = parseFloat(valor.replace(',', '.'))
+    const valorNum = parseValorBR(valor)
     if (isNaN(valorNum) || valorNum <= 0) {
       setFormError('Informe um valor monetário válido e positivo.')
       return
@@ -126,7 +128,7 @@ export default function MutuosPage() {
         data: dataMutuo,
         valor: valorNum,
         tipo,
-        taxa_juros: parseFloat(taxaJuros) || 0,
+        taxa_juros: parseValorBR(taxaJuros) || 0,
         documento: documento.trim() || null,
         observacao: observacao.trim() || null,
         status,
@@ -394,13 +396,12 @@ export default function MutuosPage() {
 
               <div className="space-y-1">
                 <Label className="text-xs text-gray-300 font-semibold">Valor (R$) *</Label>
-                <Input
-                  type="text"
+                <InputValor
                   required
                   value={valor}
-                  onChange={(e) => setValor(e.target.value)}
+                  onValueChange={setValor}
                   placeholder="0,00"
-                  className="bg-[#0B0F14] border-[#232B36] text-white font-mono font-bold"
+                  className="bg-[#0B0F14] border-[#232B36] text-white font-bold"
                 />
               </div>
 
@@ -421,13 +422,11 @@ export default function MutuosPage() {
                 <Label className="text-xs text-gray-300 font-semibold">
                   Taxa de Juros (% a.m.)
                 </Label>
-                <Input
-                  type="number"
-                  step="0.01"
+                <InputDecimal
                   value={taxaJuros}
-                  onChange={(e) => setTaxaJuros(e.target.value)}
-                  placeholder="0.00"
-                  className="bg-[#0B0F14] border-[#232B36] text-white font-mono"
+                  onValueChange={setTaxaJuros}
+                  placeholder="0,00"
+                  className="bg-[#0B0F14] border-[#232B36] text-white"
                 />
               </div>
 

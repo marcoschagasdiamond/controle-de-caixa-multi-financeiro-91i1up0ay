@@ -50,8 +50,7 @@ import ArvorePlanoContas from '@/components/ArvorePlanoContas'
 import FormularioGrupo, { ModoGrupo } from '@/components/FormularioGrupo'
 import FormularioCategoria, { ModoCategoria } from '@/components/FormularioCategoria'
 import { InputValor, InputData, InputDigitos, InputDocumento } from '@/components/MaskedInputs'
-import { parseValorBR, numeroParaMoedaInput } from '@/lib/masks'
-import { validarDocumentoFiscal } from '@/lib/masks'
+import { parseValorBR, numeroParaMoedaInput, validarDocumentoFiscal } from '@/lib/masks'
 
 // Chaves de persistência dos filtros no navegador
 const LS_FILTRO_CONTA_FIN = 'ccmf_filtro_conta_financeiro'
@@ -265,12 +264,25 @@ export default function ConfiguracoesPage() {
       })
       return
     }
+    // Validação de CPF/CNPJ (dígitos verificadores) antes de salvar
+    const docLimpo = finCpfCnpj.replace(/\D/g, '')
+    if (docLimpo && !validarDocumentoFiscal(docLimpo)) {
+      toast({
+        variant: 'destructive',
+        title: 'Documento inválido',
+        description:
+          finTipo === 'PJ'
+            ? 'CNPJ com dígitos verificadores incorretos.'
+            : 'CPF com dígitos verificadores incorretos.',
+      })
+      return
+    }
     try {
       setSavingFin(true)
       await FinanceiroService.createFinanceiro({
         nome: finNome.trim(),
         tipo: finTipo,
-        cpf_cnpj: finCpfCnpj.replace(/\D/g, '') || null,
+        cpf_cnpj: docLimpo || null,
         socios: finSocios.trim() || null,
         regime_tributario: finTipo === 'PJ' ? finRegime : null,
         cor: finCor,
@@ -479,7 +491,7 @@ export default function ConfiguracoesPage() {
       await FinanceiroService.createContaFixa({
         financeiro_id: fixaFinId,
         descricao: fixaDesc.trim(),
-        valor_estimado: parseFloat(fixaValor) || 0,
+        valor_estimado: parseValorBR(fixaValor) || 0,
         dia_vencimento: parseInt(fixaDia, 10) || 10,
         tipo: fixaTipo,
         ativo: true,
@@ -805,9 +817,9 @@ export default function ConfiguracoesPage() {
                       <Label className="text-xs text-gray-400">
                         {finTipo === 'PJ' ? 'CNPJ' : 'CPF'}
                       </Label>
-                      <Input
+                      <InputDocumento
                         value={finCpfCnpj}
-                        onChange={(e) => setFinCpfCnpj(e.target.value)}
+                        onValueChange={setFinCpfCnpj}
                         placeholder="00.000.000/0001-00"
                         className="bg-[#0B0F14] border-[#232B36] text-white h-9 mt-1"
                       />
@@ -1261,23 +1273,19 @@ export default function ConfiguracoesPage() {
 
                   <div>
                     <Label className="text-xs text-gray-400">Valor Estimado (R$)</Label>
-                    <Input
-                      type="number"
-                      step="0.01"
+                    <InputValor
                       value={fixaValor}
-                      onChange={(e) => setFixaValor(e.target.value)}
+                      onValueChange={setFixaValor}
                       className="bg-[#0B0F14] border-[#232B36] text-white h-9 mt-1"
                     />
                   </div>
 
                   <div>
                     <Label className="text-xs text-gray-400">Dia Vencimento (1 a 31)</Label>
-                    <Input
-                      type="number"
-                      min="1"
-                      max="31"
+                    <InputDigitos
                       value={fixaDia}
-                      onChange={(e) => setFixaDia(e.target.value)}
+                      onValueChange={setFixaDia}
+                      maxLength={2}
                       className="bg-[#0B0F14] border-[#232B36] text-white h-9 mt-1"
                     />
                   </div>

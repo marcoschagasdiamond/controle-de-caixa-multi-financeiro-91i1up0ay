@@ -1,5 +1,5 @@
-import { forwardRef, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { Input, type InputProps } from '@/components/ui/input'
+import React, { forwardRef, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { Input } from '@/components/ui/input'
 import { cn } from '@/lib/utils'
 import {
   mascararMoeda,
@@ -44,6 +44,10 @@ function caretAposDigitos(formatted: string, alvos: number): number {
 }
 
 type MaskFn = (s: string) => string
+
+// O Input do shadcn aqui usa a assinatura nativa do <input>; o tipo não é
+// exportado, então definimos localmente o MESMO tipo (React.ComponentProps<'input'>).
+type InputProps = React.ComponentProps<'input'>
 
 /** onChange com máscara + preservação de cursor */
 function useOnChangeMascarado(
