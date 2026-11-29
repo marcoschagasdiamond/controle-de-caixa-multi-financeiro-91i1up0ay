@@ -30,6 +30,7 @@ import {
   removerAcentos,
 } from '@/lib/csvRecebiveis'
 import { parseValorBR, numeroParaMoedaInput } from '@/lib/masks'
+import { InputValor, InputData, InputDigitos } from '@/components/MaskedInputs'
 import {
   Inbox,
   PlusCircle,

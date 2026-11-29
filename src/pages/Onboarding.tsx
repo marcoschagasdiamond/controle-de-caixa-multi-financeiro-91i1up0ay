@@ -32,6 +32,18 @@ import {
 } from 'lucide-react'
 import { useToast } from '@/hooks/use-toast'
 import { useAcessoFinanceiros } from '@/hooks/use-acesso-financeiros'
+import { InputValor, InputDocumento } from '@/components/MaskedInputs'
+import { parseValorBR, numeroParaMoedaInput, documentoValido } from '@/lib/masks'
+
+// Formulários do onboarding guardam VALOR como string mascarada
+// ("1.234,56"); o número só existe na hora de salvar (parseValorBR).
+type ContaOnboarding = Omit<
+  ContaBancaria,
+  'id' | 'user_id' | 'created_at' | 'updated_at' | 'saldo_inicial'
+> & { saldo_inicial: string }
+type FixaOnboarding = Omit<ContaFixa, 'id' | 'user_id' | 'created_at' | 'valor_estimado'> & {
+  valor_estimado: string
+}
 
 export default function Onboarding() {
   const navigate = useNavigate()
@@ -56,9 +68,7 @@ export default function Onboarding() {
   const [finCor, setFinCor] = useState('#00D68F')
 
   // Passo 2: Contas Bancárias
-  const [contas, setContas] = useState<
-    Array<Omit<ContaBancaria, 'id' | 'user_id' | 'created_at' | 'updated_at'>>
-  >([
+  const [contas, setContas] = useState<ContaOnboarding[]>([
     {
       financeiro_id: '',
       banco: 'Banco Itaú',
@@ -66,7 +76,7 @@ export default function Onboarding() {
       conta: '98765-4',
       tipo: 'Corrente',
       pix: '',
-      saldo_inicial: 1000.0,
+      saldo_inicial: numeroParaMoedaInput(1000),
       ativo: true,
     },
   ])
@@ -84,13 +94,11 @@ export default function Onboarding() {
   ])
 
   // Passo 4: Contas Fixas
-  const [contasFixas, setContasFixas] = useState<
-    Array<Omit<ContaFixa, 'id' | 'user_id' | 'created_at'>>
-  >([
+  const [contasFixas, setContasFixas] = useState<FixaOnboarding[]>([
     {
       financeiro_id: '',
       descricao: 'Aluguel do Imóvel',
-      valor_estimado: 2500,
+      valor_estimado: numeroParaMoedaInput(2500),
       dia_vencimento: 10,
       tipo: 'despesa',
       ativo: true,
@@ -98,7 +106,7 @@ export default function Onboarding() {
     {
       financeiro_id: '',
       descricao: 'Energia Elétrica',
-      valor_estimado: 350,
+      valor_estimado: numeroParaMoedaInput(350),
       dia_vencimento: 15,
       tipo: 'despesa',
       ativo: true,
@@ -106,7 +114,7 @@ export default function Onboarding() {
     {
       financeiro_id: '',
       descricao: 'Internet e Telefonia',
-      valor_estimado: 180,
+      valor_estimado: numeroParaMoedaInput(180),
       dia_vencimento: 20,
       tipo: 'despesa',
       ativo: true,
@@ -144,13 +152,26 @@ export default function Onboarding() {
       )
       return
     }
+    // Validação de CPF/CNPJ (dígitos verificadores) antes de salvar
+    const docLimpo = finCpfCnpj.replace(/\D/g, '')
+    if (docLimpo && !documentoValido(docLimpo)) {
+      toast({
+        variant: 'destructive',
+        title: 'Documento inválido',
+        description:
+          finTipo === 'PJ'
+            ? 'CNPJ com dígitos verificadores incorretos.'
+            : 'CPF com dígitos verificadores incorretos.',
+      })
+      return
+    }
 
     try {
       setSavingStep(true)
       const created = await FinanceiroService.createFinanceiro({
         nome: finNome.trim(),
         tipo: finTipo,
-        cpf_cnpj: finCpfCnpj.trim() || null,
+        cpf_cnpj: docLimpo || null,
         socios: finSocios.trim() || null,
         regime_tributario: finTipo === 'PJ' ? finRegime : null,
         cor: finCor,
@@ -193,7 +214,7 @@ export default function Onboarding() {
         await FinanceiroService.createConta({
           ...c,
           financeiro_id: financeiroId,
-          saldo_inicial: Number(c.saldo_inicial) || 0,
+          saldo_inicial: parseValorBR(c.saldo_inicial) || 0,
         })
       }
       toast({
@@ -243,7 +264,7 @@ export default function Onboarding() {
         await FinanceiroService.createContaFixa({
           ...cf,
           financeiro_id: financeiroId,
-          valor_estimado: Number(cf.valor_estimado) || 0,
+          valor_estimado: parseValorBR(cf.valor_estimado) || 0,
           dia_vencimento: Number(cf.dia_vencimento) || 10,
         })
       }
@@ -422,12 +443,13 @@ export default function Onboarding() {
                     >
                       {finTipo === 'PJ' ? 'CNPJ' : 'CPF'}
                     </Label>
-                    <Input
+                    <InputDocumento
                       id="cpfCnpj"
                       value={finCpfCnpj}
-                      onChange={(e) => setFinCpfCnpj(e.target.value)}
+                      onValueChange={setFinCpfCnpj}
                       placeholder={finTipo === 'PJ' ? '00.000.000/0001-00' : '000.000.000-00'}
                       className="bg-[#0B0F14] border-[#232B36] text-white"
+                      autoComplete="off"
                     />
                   </div>
 
@@ -650,16 +672,15 @@ export default function Onboarding() {
 
                   <div>
                     <Label className="text-xs text-gray-400">Saldo Inicial (R$)</Label>
-                    <Input
-                      type="number"
-                      step="0.01"
+                    <InputValor
+                      prefixo={false}
                       value={c.saldo_inicial}
-                      onChange={(e) => {
+                      onValueChange={(v) => {
                         const next = [...contas]
-                        next[idx].saldo_inicial = parseFloat(e.target.value) || 0
+                        next[idx].saldo_inicial = v
                         setContas(next)
                       }}
-                      placeholder="0.00"
+                      placeholder="0,00"
                       className="bg-[#141A22] border-[#2E3B4D] text-white mt-1"
                     />
                   </div>
@@ -680,7 +701,7 @@ export default function Onboarding() {
                     conta: '',
                     tipo: 'Corrente',
                     pix: '',
-                    saldo_inicial: 0,
+                    saldo_inicial: '',
                     ativo: true,
                   },
                 ])
@@ -890,15 +911,15 @@ export default function Onboarding() {
                       placeholder="Ex: Aluguel"
                       className="col-span-5 bg-[#141A22] border-[#2E3B4D] text-sm text-white"
                     />
-                    <Input
-                      type="number"
-                      step="0.01"
+                    <InputValor
+                      prefixo={false}
                       value={cf.valor_estimado}
-                      onChange={(e) => {
+                      onValueChange={(v) => {
                         const next = [...contasFixas]
-                        next[idx].valor_estimado = parseFloat(e.target.value) || 0
+                        next[idx].valor_estimado = v
                         setContasFixas(next)
                       }}
+                      placeholder="0,00"
                       className="col-span-3 bg-[#141A22] border-[#2E3B4D] text-sm text-white"
                     />
                     <div className="col-span-3 flex items-center gap-1">
@@ -939,7 +960,7 @@ export default function Onboarding() {
                     {
                       financeiro_id: financeiroId || '',
                       descricao: '',
-                      valor_estimado: 0,
+                      valor_estimado: '',
                       dia_vencimento: 5,
                       tipo: 'despesa',
                       ativo: true,

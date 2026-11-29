@@ -50,7 +50,10 @@ import ArvorePlanoContas from '@/components/ArvorePlanoContas'
 import FormularioGrupo, { ModoGrupo } from '@/components/FormularioGrupo'
 import FormularioCategoria, { ModoCategoria } from '@/components/FormularioCategoria'
 import { InputValor, InputData, InputDigitos, InputDocumento } from '@/components/MaskedInputs'
-import { parseValorBR, numeroParaMoedaInput, validarDocumentoFiscal } from '@/lib/masks'
+import { parseValorBR, numeroParaMoedaInput, documentoValido } from '@/lib/masks'
+// InputValor mantém o estado como string mascarada ("1.234,56") —
+// parseFloat NÃO entende esse formato; usar parseValorBR ao salvar.
+const numeroDe = (s: string) => parseValorBR(s) || 0
 
 // Chaves de persistência dos filtros no navegador
 const LS_FILTRO_CONTA_FIN = 'ccmf_filtro_conta_financeiro'
@@ -266,7 +269,7 @@ export default function ConfiguracoesPage() {
     }
     // Validação de CPF/CNPJ (dígitos verificadores) antes de salvar
     const docLimpo = finCpfCnpj.replace(/\D/g, '')
-    if (docLimpo && !validarDocumentoFiscal(docLimpo)) {
+    if (docLimpo && !documentoValido(docLimpo)) {
       toast({
         variant: 'destructive',
         title: 'Documento inválido',
@@ -354,7 +357,7 @@ export default function ConfiguracoesPage() {
     setCtaConta(c.conta)
     setCtaTipo(c.tipo)
     setCtaPix(c.pix || '')
-    setCtaSaldoInicial(String(c.saldo_inicial ?? 0))
+    setCtaSaldoInicial(numeroParaMoedaInput(c.saldo_inicial ?? 0))
   }
 
   const handleSalvarConta = async (e: React.FormEvent) => {
@@ -370,7 +373,7 @@ export default function ConfiguracoesPage() {
           conta: ctaConta.trim(),
           tipo: ctaTipo,
           pix: ctaPix.trim() || null,
-          saldo_inicial: parseFloat(ctaSaldoInicial) || 0,
+          saldo_inicial: numeroDe(ctaSaldoInicial),
         })
         toast({ title: 'Conta bancária atualizada com sucesso!' })
       } else {
@@ -381,7 +384,7 @@ export default function ConfiguracoesPage() {
           conta: ctaConta.trim(),
           tipo: ctaTipo,
           pix: ctaPix.trim() || null,
-          saldo_inicial: parseFloat(ctaSaldoInicial) || 0,
+          saldo_inicial: numeroDe(ctaSaldoInicial),
           ativo: true,
         })
         toast({ title: 'Conta bancária cadastrada com segregação!' })
