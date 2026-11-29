@@ -277,7 +277,7 @@ export default function Layout() {
 
       {/* Conteúdo Principal */}
       <main className="flex-1 min-w-0 overflow-y-auto md:h-screen">
-        <div className="p-4 md:p-8 max-w-7xl mx-auto w-full">
+        <div className="p-4 md:p-8 w-full">
           <Outlet context={{ reloadFinanceiros: loadFinanceiros }} />
         </div>
       </main>
