@@ -219,8 +219,13 @@ export function AbaOrganizacao() {
       })
       toast({ title: `Papel de ${usuario.email} alterado para ${papel}.` })
       await carregar()
-    } catch {
-      toast({ title: 'Erro ao alterar o papel.', variant: 'destructive' })
+    } catch (e) {
+      const motivo = (e as { message?: string } | null)?.message
+      toast({
+        title: 'Erro ao alterar o papel.',
+        description: motivo || 'Tente novamente.',
+        variant: 'destructive',
+      })
     }
   }
 
@@ -491,7 +496,9 @@ export function AbaOrganizacao() {
                       {eAdmin && (
                         <TableCell>
                           <div className="flex items-center gap-2">
-                            {u.papel === 'admin' ? (
+                            {u.user_id === organizacao.criada_por ? (
+                              <span className="text-xs text-[#8B98A9]">Dono da organização</span>
+                            ) : u.papel === 'admin' ? (
                               <Button
                                 type="button"
                                 variant="outline"
