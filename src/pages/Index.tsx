@@ -23,6 +23,7 @@ import { AlertaContasFixas } from '@/components/AlertaContasFixas'
 import { AlertasVencimento } from '@/components/AlertasVencimento'
 import { AlertaSaldoBaixo } from '@/components/AlertaSaldoBaixo'
 import { TendenciaSaldo } from '@/components/TendenciaSaldo'
+import { ValorMetrica } from '@/components/ValorMetrica'
 import { ContasPendentes } from '@/components/ContasPendentes'
 import { PainelGraficos } from '@/components/PainelGraficos'
 import {
@@ -689,7 +690,7 @@ export default function Index() {
       />
 
       {/* 5 CARDS DE MÉTRICAS */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 [&>*]:min-w-0">
         {/* Card 1: Saldo Total */}
         <Card
           className={`bg-[#141A22] p-4 text-white shadow-lg border ${
@@ -702,13 +703,10 @@ export default function Index() {
               className={`w-4 h-4 ${saldoTotal < 0 ? 'text-[#FF5C5C]' : 'text-[#00D68F]'}`}
             />
           </div>
-          <div
-            className={`text-xl font-bold font-mono mt-1 ${
-              saldoTotal < 0 ? 'text-[#FF5C5C]' : 'text-[#00D68F]'
-            }`}
-          >
-            {formatCurrency(saldoTotal)}
-          </div>
+          <ValorMetrica
+            texto={formatCurrency(saldoTotal)}
+            className={saldoTotal < 0 ? 'text-[#FF5C5C]' : 'text-[#00D68F]'}
+          />
           <TendenciaSaldo
             saldoAtual={saldoFimMesSelecionado}
             saldoMesAnterior={saldoFimMesAnterior}
@@ -725,13 +723,10 @@ export default function Index() {
             </span>
             <TrendingDown className="w-4 h-4 text-[#00D68F]" />
           </div>
-          <div
-            className={`text-xl font-bold font-mono mt-1 ${
-              projecao.saldoProjetado < 0 ? 'text-[#FF5C5C]' : 'text-white'
-            }`}
-          >
-            {formatCurrency(projecao.saldoProjetado)}
-          </div>
+          <ValorMetrica
+            texto={formatCurrency(projecao.saldoProjetado)}
+            className={projecao.saldoProjetado < 0 ? 'text-[#FF5C5C]' : 'text-white'}
+          />
           <p className="text-[10px] text-gray-500 mt-1">
             Caixa hoje + previsto + fixas + recorrentes
           </p>
@@ -745,9 +740,7 @@ export default function Index() {
             </span>
             <ArrowUpRight className="w-4 h-4 text-[#00D68F]" />
           </div>
-          <div className="text-xl font-bold font-mono mt-1 text-[#00D68F]">
-            + {formatCurrency(entradasDoMes)}
-          </div>
+          <ValorMetrica texto={`+ ${formatCurrency(entradasDoMes)}`} className="text-[#00D68F]" />
           <DeltaPct
             delta={deltaEntradas}
             label="vs. mês anterior"
@@ -764,9 +757,7 @@ export default function Index() {
             </span>
             <ArrowDownRight className="w-4 h-4 text-[#FF5C5C]" />
           </div>
-          <div className="text-xl font-bold font-mono mt-1 text-[#FF5C5C]">
-            - {formatCurrency(saidasDoMes)}
-          </div>
+          <ValorMetrica texto={`- ${formatCurrency(saidasDoMes)}`} className="text-[#FF5C5C]" />
           <DeltaPct
             delta={deltaSaidas}
             label="vs. mês anterior"
@@ -782,14 +773,10 @@ export default function Index() {
             <span className="text-xs text-gray-400 font-semibold uppercase">Resultado Líquido</span>
             <Scale className="w-4 h-4 text-gray-400" />
           </div>
-          <div
-            className={`text-xl font-bold font-mono mt-1 ${
-              resultadoDoMes >= 0 ? 'text-[#00D68F]' : 'text-[#FF5C5C]'
-            }`}
-          >
-            {resultadoDoMes >= 0 ? '+' : ''}
-            {formatCurrency(resultadoDoMes)}
-          </div>
+          <ValorMetrica
+            texto={`${resultadoDoMes >= 0 ? '+' : ''}${formatCurrency(resultadoDoMes)}`}
+            className={resultadoDoMes >= 0 ? 'text-[#00D68F]' : 'text-[#FF5C5C]'}
+          />
           <p className="text-[10px] text-gray-500 mt-1">
             Entradas - Saídas de {nomeMesSelecionado}
           </p>
@@ -801,9 +788,7 @@ export default function Index() {
             <span className="text-xs text-gray-400 font-semibold uppercase">Extrato Pendente</span>
             <CheckCheck className="w-4 h-4 text-amber-400" />
           </div>
-          <div className="text-xl font-bold font-mono mt-1 text-amber-400">
-            {pendentesConciliacaoCount} item(s)
-          </div>
+          <ValorMetrica texto={`${pendentesConciliacaoCount} item(s)`} className="text-amber-400" />
           <button
             onClick={() => navigate('/conciliacao')}
             className="text-[10px] text-gray-400 hover:text-white underline mt-1 text-left block cursor-pointer"
@@ -832,9 +817,7 @@ export default function Index() {
             </span>
             <CalendarClock className="w-4 h-4 text-amber-400" />
           </div>
-          <div className="text-xl font-bold font-mono mt-1 text-amber-400">
-            {formatCurrency(totalAReceberDefinido)}
-          </div>
+          <ValorMetrica texto={formatCurrency(totalAReceberDefinido)} className="text-amber-400" />
           <p className="text-[10px] text-gray-500 mt-1">
             {recebiveisPendentes.length} contrato(s) sem data — fora da projeção. Clique para ver.
           </p>
@@ -867,13 +850,10 @@ export default function Index() {
                         className={`w-4 h-4 ${c.saldo < 0 ? 'text-[#FF5C5C]' : 'text-[#00D68F]'}`}
                       />
                     </div>
-                    <div
-                      className={`text-xl font-bold font-mono mt-1 ${
-                        c.saldo < 0 ? 'text-[#FF5C5C]' : 'text-[#00D68F]'
-                      }`}
-                    >
-                      {formatCurrency(c.saldo)}
-                    </div>
+                    <ValorMetrica
+                      texto={formatCurrency(c.saldo)}
+                      className={c.saldo < 0 ? 'text-[#FF5C5C]' : 'text-[#00D68F]'}
+                    />
                     <TendenciaSaldo
                       saldoAtual={c.saldo}
                       saldoMesAnterior={anterior}
