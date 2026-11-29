@@ -17,7 +17,9 @@ import { DialogoConverterRecebivel } from '@/components/DialogoConverterRecebive
 import { DialogoImportarRecebiveis } from '@/components/DialogoImportarRecebiveis'
 import { DialogoParcelasPagar } from '@/components/DialogoParcelasPagar'
 import { DialogoEncerrarAcordo } from '@/components/DialogoEncerrarAcordo'
+import { DashboardContratos, type ContratoDashboard } from '@/components/DashboardContratos'
 import { infoParcelasPagar } from '@/lib/parcelasPagar'
+import { situacaoRealizado } from '@/lib/vencimento'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -37,6 +39,8 @@ import { parseValorBR, numeroParaMoedaInput } from '@/lib/masks'
 import { InputValor, InputData, InputDigitos } from '@/components/MaskedInputs'
 import {
   Inbox,
+  LayoutDashboard,
+  Table2,
   PlusCircle,
   Pencil,
   Trash2,
@@ -150,6 +154,8 @@ export function RecebiveisSemData({
   const [parcelasAberto, setParcelasAberto] = useState<RecebivelSemData | null>(null)
   // FILTRO POR TIPO no cabeçalho da lista: 'todos' | 'receber' | 'pagar'
   const [filtroTipo, setFiltroTipo] = useState<'todos' | 'receber' | 'pagar'>('todos')
+  // Alternância de visão: 'planilha' (lista com filtros e ações) | 'dashboard'
+  const [modoVisao, setModoVisao] = useState<'planilha' | 'dashboard'>('planilha')
 
   // FILTROS DA LISTA (estado local, sem persistência)
   const [filtroTexto, setFiltroTexto] = useState('')
@@ -627,6 +633,51 @@ export function RecebiveisSemData({
       ? financeiroPadraoId
       : selectedFinId || (financeiros[0]?.id ?? '')
 
+  // Situação de vencimento por contrato no dashboard (previsto vencido).
+  const situacaoContrato = (c: ContratoDashboard) => {
+    const r = recebiveis.find((x) => x.id === c.id)
+    return r?.data_prevista
+      ? situacaoRealizado(getTodayISODate(), r.data_prevista)
+      : 'sem_vencimento'
+  }
+
+  // DASHBOARD: os MESMOS recebíveis visíveis na planilha (mesmos filtros de
+  // financeiro e locais) consolidados em ContratoDashboard — sem nova carga do
+  // banco. Inclui encerrados por acordo (fora das listas pendentes/convertidos).
+  // A fonte de estado é única: marcar parcela paga na planilha re-renderiza aqui.
+  const contratosDashboard = useMemo<ContratoDashboard[]>(() => {
+    const visiveis = recebiveis.filter(
+      (r) => passaFiltroFinanceiro(r.financeiro_id) && passaFiltrosLocais(r),
+    )
+    return visiveis.map((r) => ({
+      id: r.id,
+      descricao: r.descricao,
+      contratante: r.contratante ?? null,
+      financeiro_id: r.financeiro_id,
+      nomeFinanceiro: financeiros.find((f) => f.id === r.financeiro_id)?.nome || '',
+      tipo: r.tipo === 'pagar' ? 'pagar' : 'receber',
+      valor_total: Number(r.valor_total) || 0,
+      total_parcelas: r.total_parcelas ?? null,
+      condicao_extincao: r.condicao_extincao ?? null,
+      status: r.status,
+      encerrado_em: r.encerrado_em ?? null,
+      encerrado_motivo: r.encerrado_motivo ?? null,
+      info: infoParcelasPagar(r, ocorrenciasCarregadas),
+    }))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    recebiveis,
+    financeiroPadraoId,
+    filtroTipo,
+    filtroTexto,
+    filtroValorMin,
+    filtroValorMax,
+    filtroDataDe,
+    filtroDataAte,
+    financeiros,
+    ocorrenciasCarregadas,
+  ])
+
   return (
     <div id="recebiveis-sem-data" className="space-y-6 scroll-mt-24">
       {/* CADASTRO — borda âmbar e título "Editando: …" no modo edição */}
@@ -647,6 +698,43 @@ export function RecebiveisSemData({
                   : 'Contratos sem Data'}
               </CardTitle>
               <div className="flex items-center gap-2 flex-wrap">
+                {/* ALTERNÂNCIA PLANILHA / DASHBOARD */}
+                <div
+                  className="flex items-center gap-1"
+                  role="group"
+                  aria-label="Alternar visão entre planilha e dashboard"
+                >
+                  <Button
+                    type="button"
+                    size="sm"
+                    aria-pressed={modoVisao === 'planilha'}
+                    onClick={() => setModoVisao('planilha')}
+                    className={cn(
+                      'text-xs font-bold cursor-pointer',
+                      modoVisao === 'planilha'
+                        ? 'bg-[#2A3441] hover:bg-[#33404F] text-white'
+                        : 'border border-[#232B36] bg-transparent text-gray-400 hover:text-white hover:bg-[#1E2633]',
+                    )}
+                  >
+                    <Table2 className="w-3.5 h-3.5 mr-1" aria-hidden="true" />
+                    Planilha
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    aria-pressed={modoVisao === 'dashboard'}
+                    onClick={() => setModoVisao('dashboard')}
+                    className={cn(
+                      'text-xs font-bold cursor-pointer',
+                      modoVisao === 'dashboard'
+                        ? 'bg-[#00D68F] hover:bg-[#00B97A] text-[#0B0F14]'
+                        : 'border border-[#232B36] bg-transparent text-gray-400 hover:text-white hover:bg-[#1E2633]',
+                    )}
+                  >
+                    <LayoutDashboard className="w-3.5 h-3.5 mr-1" aria-hidden="true" />
+                    Dashboard
+                  </Button>
+                </div>
                 <span className="text-[11px] text-gray-500 uppercase tracking-wide font-semibold">
                   Fora da projeção de caixa
                 </span>
@@ -1071,417 +1159,448 @@ export function RecebiveisSemData({
         </Card>
       </div>
 
-      {/* LISTA DE PENDENTES */}
-      <Card className="bg-[#141A22] border-[#232B36] text-white shadow-xl">
-        <CardHeader className="pb-3 border-b border-[#232B36] flex flex-row items-center justify-between">
-          <CardTitle className="text-base font-bold text-white flex items-center gap-2">
-            <Hourglass className="w-4 h-4 text-amber-400" aria-hidden="true" />
-            Pendentes
-            <Badge
-              variant="outline"
-              className="text-[10px] font-mono font-bold border-[#2A3441] bg-[#0B0F14] text-gray-300"
-            >
-              {itensPendentes.length}
-            </Badge>
-          </CardTitle>
-          <span className="text-xs text-gray-300 font-semibold">
-            Total:{' '}
-            <span className="font-mono font-bold text-base text-[#00D68F]">
-              {formatCurrency(totalPendente)}
-            </span>
-            {financeiroFiltro && (
-              <span className="text-gray-500 font-normal"> · {financeiroFiltro.nome}</span>
-            )}
-          </span>
-        </CardHeader>
-        {/* FILTROS — texto, faixa de valor e período; total do card acompanha */}
-        <div className="px-6 pt-4 pb-2 border-b border-[#232B36]/60">
-          <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
-            <div className="col-span-2 space-y-1">
-              <Label htmlFor="filtro-rec-texto" className="text-[11px] text-gray-400 font-semibold">
-                Buscar (descrição, observação, contratante)
-              </Label>
-              <Input
-                id="filtro-rec-texto"
-                value={filtroTexto}
-                onChange={(e) => setFiltroTexto(e.target.value)}
-                placeholder="Ex.: contrato, prefeitura…"
-                className="h-9 bg-[#0B0F14] border-[#232B36] text-white"
-                autoComplete="off"
-              />
-            </div>
-            <div className="space-y-1">
-              <Label htmlFor="filtro-rec-vmin" className="text-[11px] text-gray-400 font-semibold">
-                Valor mínimo (R$)
-              </Label>
-              <InputValor
-                id="filtro-rec-vmin"
-                value={filtroValorMin}
-                onValueChange={setFiltroValorMin}
-                placeholder="0,00"
-                className="h-9 bg-[#0B0F14] border-[#232B36] text-white"
-                autoComplete="off"
-              />
-            </div>
-            <div className="space-y-1">
-              <Label htmlFor="filtro-rec-vmax" className="text-[11px] text-gray-400 font-semibold">
-                Valor máximo (R$)
-              </Label>
-              <InputValor
-                id="filtro-rec-vmax"
-                value={filtroValorMax}
-                onValueChange={setFiltroValorMax}
-                placeholder="∞"
-                className="h-9 bg-[#0B0F14] border-[#232B36] text-white"
-                autoComplete="off"
-              />
-            </div>
-            <div className="space-y-1">
-              <Label htmlFor="filtro-rec-de" className="text-[11px] text-gray-400 font-semibold">
-                Previsto de
-              </Label>
-              <InputData
-                id="filtro-rec-de"
-                value={filtroDataDe}
-                onValueChange={setFiltroDataDe}
-                className="h-9 bg-[#0B0F14] border-[#232B36] text-white"
-              />
-            </div>
-            <div className="space-y-1">
-              <Label htmlFor="filtro-rec-ate" className="text-[11px] text-gray-400 font-semibold">
-                Previsto até
-              </Label>
-              <InputData
-                id="filtro-rec-ate"
-                value={filtroDataAte}
-                onValueChange={setFiltroDataAte}
-                className="h-9 bg-[#0B0F14] border-[#232B36] text-white"
-              />
-            </div>
-          </div>
-          {(filtroTexto || filtroValorMin || filtroValorMax || filtroDataDe || filtroDataAte) && (
-            <button
-              type="button"
-              onClick={() => {
-                setFiltroTexto('')
-                setFiltroValorMin('')
-                setFiltroValorMax('')
-                setFiltroDataDe('')
-                setFiltroDataAte('')
+      {/* DASHBOARD — cards, destaques e listas, a partir do MESMO estado */}
+      {modoVisao === 'dashboard' && (
+        <Card className="bg-[#141A22] border-[#232B36] text-white shadow-xl">
+          <CardContent className="pt-6">
+            <DashboardContratos
+              contratos={contratosDashboard}
+              financeiroFiltroNome={financeiroFiltro?.nome}
+              situacao={situacaoContrato}
+              onVerNaPlanilha={(id) => {
+                setModoVisao('planilha')
+                const alvo = recebiveis.find((r) => r.id === id)
+                if (alvo) iniciarEdicao(alvo)
               }}
-              className="mt-2 text-[11px] text-amber-400 hover:text-amber-300 underline cursor-pointer"
-            >
-              Limpar filtros
-            </button>
-          )}
-          {/* SELETOR A RECEBER / A PAGAR no cabeçalho da lista */}
-          <div
-            className="mt-3 flex items-center gap-1.5 flex-wrap"
-            role="group"
-            aria-label="Filtrar por tipo de contrato"
-          >
-            {(
-              [
-                { v: 'todos', l: 'Todos' },
-                { v: 'receber', l: 'A Receber' },
-                { v: 'pagar', l: 'A Pagar' },
-              ] as const
-            ).map(({ v, l }) => (
-              <Button
-                key={v}
-                type="button"
-                size="sm"
-                aria-pressed={filtroTipo === v}
-                onClick={() => setFiltroTipo(v)}
-                className={cn(
-                  'text-[11px] font-bold cursor-pointer h-7 px-2.5',
-                  filtroTipo === v
-                    ? v === 'pagar'
-                      ? 'bg-[#FF5C5C] hover:bg-[#E04B4B] text-[#0B0F14]'
-                      : v === 'receber'
-                        ? 'bg-[#00D68F] hover:bg-[#00B97A] text-[#0B0F14]'
-                        : 'bg-[#2A3441] hover:bg-[#33404F] text-white'
-                    : 'border border-[#232B36] bg-transparent text-gray-400 hover:text-white hover:bg-[#1E2633]',
-                )}
-              >
-                {l}
-              </Button>
-            ))}
-          </div>
-        </div>
-        <CardContent className="p-0">
-          {loading ? (
-            <div className="p-8 text-center text-xs text-gray-500 flex items-center justify-center gap-2">
-              <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
-              Carregando…
-            </div>
-          ) : itensPendentes.length === 0 ? (
-            <div className="p-8 text-center text-xs text-gray-500">
-              Nenhum contrato pendente. Contratos a receber e a pagar aparecem aqui.
-            </div>
-          ) : (
-            <div className="divide-y divide-[#232B36]">
-              {itensPendentes.map(({ recebivel: r, ocorrencia }) => {
-                const fin = financeiros.find((f) => f.id === r.financeiro_id)
-                // Hierarquia visual: pendência com previsão vencida fica em
-                // destaque vermelho; o resto fica mais leve.
-                const dataRef = ocorrencia?.data_prevista || r.data_prevista || null
-                const emAtraso = dataRef ? diasEntre(dataRef, getTodayISODate()) > 0 : false
-                const diasAtraso = dataRef ? calcDiasAtraso(getTodayISODate(), dataRef) : 0
-                // CONTRATOS A PAGAR: selo vermelho, progresso de parcelas e ações próprias
-                const ehPagar = r.tipo === 'pagar'
-                const parcelas = infoParcelasPagar(r, ocorrenciasCarregadas)
-                const encerrado = r.status === 'encerrado_por_acordo'
-                return (
-                  <div
-                    key={ocorrencia ? `oc-${ocorrencia.id}` : r.id}
-                    className={cn(
-                      'p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 transition-colors',
-                      emAtraso
-                        ? 'bg-[#FF5C5C]/10 border-l-4 border-[#FF5C5C]'
-                        : ehPagar
-                          ? 'bg-[#FF5C5C]/[0.04] border-l-4 border-[#FF5C5C]/50'
-                          : 'bg-[#141A22]/60 border-l-2 border-transparent',
-                    )}
-                  >
-                    <div className="min-w-0">
-                      <div className="font-semibold text-sm flex items-center gap-1.5 flex-wrap">
-                        {iconeGatilho(r)}
-                        <span className={emAtraso ? 'text-white' : 'text-gray-300'}>
-                          {r.descricao}
-                        </span>
-                        <Badge
-                          variant="outline"
-                          className={cn(
-                            'text-[9px] py-0 px-1.5 font-bold uppercase tracking-wide',
-                            ehPagar
-                              ? 'border-[#FF5C5C]/60 bg-[#FF5C5C]/15 text-[#FF5C5C]'
-                              : 'border-[#00D68F]/60 bg-[#00D68F]/10 text-[#00D68F]',
-                          )}
-                        >
-                          {ehPagar ? 'A Pagar' : 'A Receber'}
-                        </Badge>
-                        {encerrado && (
-                          <Badge
-                            variant="outline"
-                            className="text-[9px] py-0 px-1.5 font-bold uppercase tracking-wide border-[#FFB020]/60 bg-[#FFB020]/10 text-[#FFB020]"
-                          >
-                            <Ban className="w-2.5 h-2.5 mr-1" aria-hidden="true" />
-                            Encerrado por acordo
-                          </Badge>
-                        )}
-                        {ocorrencia && (
-                          <Badge
-                            variant="outline"
-                            className="text-[9px] py-0 px-1.5 font-mono font-bold uppercase tracking-wide border-[#2A3441] bg-[#0B0F14] text-gray-300"
-                          >
-                            parcela {ocorrencia.numero}/{r.recorrencia_meses ?? '?'}
-                          </Badge>
-                        )}
-                        {emAtraso && (
-                          <Badge
-                            variant="outline"
-                            className="text-[9px] py-0.5 px-1.5 font-bold uppercase tracking-wide border-[#FF5C5C]/60 bg-[#FF5C5C]/15 text-[#FF5C5C]"
-                          >
-                            <AlertTriangle className="w-2.5 h-2.5 mr-1" aria-hidden="true" />
-                            {diasAtraso === 1 ? '1 dia de atraso' : `${diasAtraso} dias de atraso`}
-                          </Badge>
-                        )}
-                      </div>
-                      <div className="text-[11px] text-gray-500 flex items-center gap-2 mt-0.5 flex-wrap">
-                        <span>{labelGatilho(r)}</span>
-                        {(ocorrencia?.data_prevista || r.data_prevista) && (
-                          <>
-                            <span aria-hidden="true">•</span>
-                            <span className="text-gray-300">
-                              Previsto:{' '}
-                              {formatDateBR(
-                                ocorrencia?.data_prevista || (r.data_prevista as string),
-                              )}
-                            </span>
-                          </>
-                        )}
-                        {r.contratante && (
-                          <>
-                            <span aria-hidden="true">•</span>
-                            <span>{r.contratante}</span>
-                          </>
-                        )}
-                        {fin && (
-                          <>
-                            <span aria-hidden="true">•</span>
-                            <Badge
-                              variant="outline"
-                              className="text-[9px] py-0 px-1 font-mono"
-                              style={{ borderColor: fin.cor, color: fin.cor }}
-                            >
-                              {fin.nome}
-                            </Badge>
-                          </>
-                        )}
-                        {ehPagar && parcelas.total > 1 ? (
-                          <>
-                            <span aria-hidden="true">•</span>
-                            <span
-                              className={cn(
-                                'font-mono font-bold',
-                                parcelas.pagas >= parcelas.total
-                                  ? 'text-gray-400'
-                                  : 'text-[#FF5C5C]',
-                              )}
-                            >
-                              {parcelas.pagas}/{parcelas.total} pagas
-                            </span>
-                            {parcelas.pendentes > 0 && (
-                              <span className="text-gray-500">
-                                · pendente {formatCurrency(parcelas.valorPendente)}
-                              </span>
-                            )}
-                          </>
-                        ) : null}
-                        {!ehPagar && r.total_parcelas ? (
-                          <>
-                            <span aria-hidden="true">•</span>
-                            <span>{r.total_parcelas}x</span>
-                          </>
-                        ) : null}
-                        {!ehPagar &&
-                        r.recorrencia_meses &&
-                        r.recorrencia_meses >= 2 &&
-                        !ocorrencia ? (
-                          <>
-                            <span aria-hidden="true">•</span>
-                            <Badge
-                              variant="outline"
-                              className="text-[9px] py-0 px-1 font-mono border-amber-400/60 text-amber-400"
-                            >
-                              {r.recorrencia_meses} ocorrências mensais
-                            </Badge>
-                          </>
-                        ) : null}
-                      </div>
-                      {r.observacao && (
-                        <div
-                          className="text-[10px] text-gray-600 italic mt-1 max-w-xl truncate"
-                          title={r.observacao}
-                        >
-                          {r.observacao}
-                        </div>
-                      )}
-                      {r.condicao_extincao && (
-                        <div
-                          className="text-[10px] text-[#FFB020]/90 mt-1 flex items-start gap-1.5 max-w-xl"
-                          title={r.condicao_extincao}
-                        >
-                          <FileWarning
-                            className="w-3 h-3 mt-0.5 flex-shrink-0"
-                            aria-hidden="true"
-                          />
-                          <span className="truncate">
-                            Condição de extinção: {r.condicao_extincao}
-                          </span>
-                        </div>
-                      )}
-                      {ehPagar && parcelas.total > 0 && (
-                        <div className="mt-2 flex items-center gap-2 max-w-md">
-                          <div className="h-1.5 flex-1 rounded-full bg-[#0B0F14] overflow-hidden">
-                            <div
-                              className="h-full rounded-full bg-[#FF5C5C]/70"
-                              style={{
-                                width: `${parcelas.total ? (parcelas.pagas / parcelas.total) * 100 : 0}%`,
-                              }}
-                            />
-                          </div>
-                          <span className="text-[10px] font-mono text-gray-500 flex-shrink-0">
-                            {parcelas.pagas}/{parcelas.total}
-                          </span>
-                        </div>
-                      )}
-                    </div>
-                    <div className="flex items-center gap-2 flex-shrink-0">
-                      <span
-                        className={cn(
-                          'font-mono font-bold text-base whitespace-nowrap',
-                          emAtraso ? 'text-[#FF5C5C]' : ehPagar ? 'text-white' : 'text-[#00D68F]',
-                        )}
-                        title={
-                          emAtraso ? 'Previsão vencida — definir data na ação ao lado' : undefined
-                        }
-                      >
-                        {emAtraso ? '⚠ ' : ''}
-                        {formatCurrency(Number(r.valor_total))}
-                      </span>
-                      {!ehPagar && (
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          aria-label={
-                            ocorrencia
-                              ? `Editar ocorrência ${ocorrencia.numero} de ${r.descricao}`
-                              : `Editar recebível ${r.descricao}`
-                          }
-                          onClick={() => iniciarEdicao(r)}
-                          className="text-gray-500 hover:text-[#00D68F] hover:bg-[#00D68F]/10 h-8 w-8 cursor-pointer"
-                        >
-                          <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
-                        </Button>
-                      )}
-                      {!ehPagar && (
-                        <Button
-                          size="sm"
-                          onClick={() => {
-                            setConvertendoOcorrenciaId(ocorrencia?.id ?? null)
-                            setConvertendo(r)
-                          }}
-                          className="bg-[#00D68F] hover:bg-[#00B97A] text-[#0B0F14] font-bold text-xs cursor-pointer"
-                        >
-                          <CalendarClock className="w-3.5 h-3.5 mr-1.5" aria-hidden="true" />
-                          {ocorrencia ? 'Definir data (parcela)' : 'Definir data'}
-                        </Button>
-                      )}
-                      {ehPagar && (
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          aria-label={`Ver/editar parcelas do contrato ${r.descricao}`}
-                          onClick={() => setParcelasAberto(r)}
-                          className="text-gray-500 hover:text-[#FFB020] hover:bg-[#FFB020]/10 h-8 w-8 cursor-pointer"
-                        >
-                          <ListChecks className="w-3.5 h-3.5" aria-hidden="true" />
-                        </Button>
-                      )}
-                      {ehPagar && !encerrado && (
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          aria-label={`Encerrar por acordo o contrato ${r.descricao}`}
-                          onClick={() => setEncerrando(r)}
-                          className="border-[#FFB020]/50 text-[#FFB020] hover:bg-[#FFB020]/10 hover:text-[#FFB020] text-xs font-semibold cursor-pointer"
-                        >
-                          <Ban className="w-3.5 h-3.5 mr-1.5" aria-hidden="true" />
-                          Encerrar por acordo
-                        </Button>
-                      )}
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        aria-label={`Excluir contrato ${r.descricao}`}
-                        onClick={() => handleExcluir(r.id, r.descricao)}
-                        className="text-gray-500 hover:text-[#FF5C5C] h-8 w-8 cursor-pointer"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
-                      </Button>
-                    </div>
-                  </div>
-                )
-              })}
-            </div>
-          )}
-        </CardContent>
-      </Card>
+            />
+          </CardContent>
+        </Card>
+      )}
 
-      {/* CONVERTIDOS (HISTÓRICO MANTIDO) */}
-      {recebiveisConvertidos.length > 0 && (
+      {/* LISTA DE PENDENTES — só no modo planilha */}
+      {modoVisao === 'planilha' && (
+        <Card className="bg-[#141A22] border-[#232B36] text-white shadow-xl">
+          <CardHeader className="pb-3 border-b border-[#232B36] flex flex-row items-center justify-between">
+            <CardTitle className="text-base font-bold text-white flex items-center gap-2">
+              <Hourglass className="w-4 h-4 text-amber-400" aria-hidden="true" />
+              Pendentes
+              <Badge
+                variant="outline"
+                className="text-[10px] font-mono font-bold border-[#2A3441] bg-[#0B0F14] text-gray-300"
+              >
+                {itensPendentes.length}
+              </Badge>
+            </CardTitle>
+            <span className="text-xs text-gray-300 font-semibold">
+              Total:{' '}
+              <span className="font-mono font-bold text-base text-[#00D68F]">
+                {formatCurrency(totalPendente)}
+              </span>
+              {financeiroFiltro && (
+                <span className="text-gray-500 font-normal"> · {financeiroFiltro.nome}</span>
+              )}
+            </span>
+          </CardHeader>
+          {/* FILTROS — texto, faixa de valor e período; total do card acompanha */}
+          <div className="px-6 pt-4 pb-2 border-b border-[#232B36]/60">
+            <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
+              <div className="col-span-2 space-y-1">
+                <Label
+                  htmlFor="filtro-rec-texto"
+                  className="text-[11px] text-gray-400 font-semibold"
+                >
+                  Buscar (descrição, observação, contratante)
+                </Label>
+                <Input
+                  id="filtro-rec-texto"
+                  value={filtroTexto}
+                  onChange={(e) => setFiltroTexto(e.target.value)}
+                  placeholder="Ex.: contrato, prefeitura…"
+                  className="h-9 bg-[#0B0F14] border-[#232B36] text-white"
+                  autoComplete="off"
+                />
+              </div>
+              <div className="space-y-1">
+                <Label
+                  htmlFor="filtro-rec-vmin"
+                  className="text-[11px] text-gray-400 font-semibold"
+                >
+                  Valor mínimo (R$)
+                </Label>
+                <InputValor
+                  id="filtro-rec-vmin"
+                  value={filtroValorMin}
+                  onValueChange={setFiltroValorMin}
+                  placeholder="0,00"
+                  className="h-9 bg-[#0B0F14] border-[#232B36] text-white"
+                  autoComplete="off"
+                />
+              </div>
+              <div className="space-y-1">
+                <Label
+                  htmlFor="filtro-rec-vmax"
+                  className="text-[11px] text-gray-400 font-semibold"
+                >
+                  Valor máximo (R$)
+                </Label>
+                <InputValor
+                  id="filtro-rec-vmax"
+                  value={filtroValorMax}
+                  onValueChange={setFiltroValorMax}
+                  placeholder="∞"
+                  className="h-9 bg-[#0B0F14] border-[#232B36] text-white"
+                  autoComplete="off"
+                />
+              </div>
+              <div className="space-y-1">
+                <Label htmlFor="filtro-rec-de" className="text-[11px] text-gray-400 font-semibold">
+                  Previsto de
+                </Label>
+                <InputData
+                  id="filtro-rec-de"
+                  value={filtroDataDe}
+                  onValueChange={setFiltroDataDe}
+                  className="h-9 bg-[#0B0F14] border-[#232B36] text-white"
+                />
+              </div>
+              <div className="space-y-1">
+                <Label htmlFor="filtro-rec-ate" className="text-[11px] text-gray-400 font-semibold">
+                  Previsto até
+                </Label>
+                <InputData
+                  id="filtro-rec-ate"
+                  value={filtroDataAte}
+                  onValueChange={setFiltroDataAte}
+                  className="h-9 bg-[#0B0F14] border-[#232B36] text-white"
+                />
+              </div>
+            </div>
+            {(filtroTexto || filtroValorMin || filtroValorMax || filtroDataDe || filtroDataAte) && (
+              <button
+                type="button"
+                onClick={() => {
+                  setFiltroTexto('')
+                  setFiltroValorMin('')
+                  setFiltroValorMax('')
+                  setFiltroDataDe('')
+                  setFiltroDataAte('')
+                }}
+                className="mt-2 text-[11px] text-amber-400 hover:text-amber-300 underline cursor-pointer"
+              >
+                Limpar filtros
+              </button>
+            )}
+            {/* SELETOR A RECEBER / A PAGAR no cabeçalho da lista */}
+            <div
+              className="mt-3 flex items-center gap-1.5 flex-wrap"
+              role="group"
+              aria-label="Filtrar por tipo de contrato"
+            >
+              {(
+                [
+                  { v: 'todos', l: 'Todos' },
+                  { v: 'receber', l: 'A Receber' },
+                  { v: 'pagar', l: 'A Pagar' },
+                ] as const
+              ).map(({ v, l }) => (
+                <Button
+                  key={v}
+                  type="button"
+                  size="sm"
+                  aria-pressed={filtroTipo === v}
+                  onClick={() => setFiltroTipo(v)}
+                  className={cn(
+                    'text-[11px] font-bold cursor-pointer h-7 px-2.5',
+                    filtroTipo === v
+                      ? v === 'pagar'
+                        ? 'bg-[#FF5C5C] hover:bg-[#E04B4B] text-[#0B0F14]'
+                        : v === 'receber'
+                          ? 'bg-[#00D68F] hover:bg-[#00B97A] text-[#0B0F14]'
+                          : 'bg-[#2A3441] hover:bg-[#33404F] text-white'
+                      : 'border border-[#232B36] bg-transparent text-gray-400 hover:text-white hover:bg-[#1E2633]',
+                  )}
+                >
+                  {l}
+                </Button>
+              ))}
+            </div>
+          </div>
+          <CardContent className="p-0">
+            {loading ? (
+              <div className="p-8 text-center text-xs text-gray-500 flex items-center justify-center gap-2">
+                <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+                Carregando…
+              </div>
+            ) : itensPendentes.length === 0 ? (
+              <div className="p-8 text-center text-xs text-gray-500">
+                Nenhum contrato pendente. Contratos a receber e a pagar aparecem aqui.
+              </div>
+            ) : (
+              <div className="divide-y divide-[#232B36]">
+                {itensPendentes.map(({ recebivel: r, ocorrencia }) => {
+                  const fin = financeiros.find((f) => f.id === r.financeiro_id)
+                  // Hierarquia visual: pendência com previsão vencida fica em
+                  // destaque vermelho; o resto fica mais leve.
+                  const dataRef = ocorrencia?.data_prevista || r.data_prevista || null
+                  const emAtraso = dataRef ? diasEntre(dataRef, getTodayISODate()) > 0 : false
+                  const diasAtraso = dataRef ? calcDiasAtraso(getTodayISODate(), dataRef) : 0
+                  // CONTRATOS A PAGAR: selo vermelho, progresso de parcelas e ações próprias
+                  const ehPagar = r.tipo === 'pagar'
+                  const parcelas = infoParcelasPagar(r, ocorrenciasCarregadas)
+                  const encerrado = r.status === 'encerrado_por_acordo'
+                  return (
+                    <div
+                      key={ocorrencia ? `oc-${ocorrencia.id}` : r.id}
+                      className={cn(
+                        'p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 transition-colors',
+                        emAtraso
+                          ? 'bg-[#FF5C5C]/10 border-l-4 border-[#FF5C5C]'
+                          : ehPagar
+                            ? 'bg-[#FF5C5C]/[0.04] border-l-4 border-[#FF5C5C]/50'
+                            : 'bg-[#141A22]/60 border-l-2 border-transparent',
+                      )}
+                    >
+                      <div className="min-w-0">
+                        <div className="font-semibold text-sm flex items-center gap-1.5 flex-wrap">
+                          {iconeGatilho(r)}
+                          <span className={emAtraso ? 'text-white' : 'text-gray-300'}>
+                            {r.descricao}
+                          </span>
+                          <Badge
+                            variant="outline"
+                            className={cn(
+                              'text-[9px] py-0 px-1.5 font-bold uppercase tracking-wide',
+                              ehPagar
+                                ? 'border-[#FF5C5C]/60 bg-[#FF5C5C]/15 text-[#FF5C5C]'
+                                : 'border-[#00D68F]/60 bg-[#00D68F]/10 text-[#00D68F]',
+                            )}
+                          >
+                            {ehPagar ? 'A Pagar' : 'A Receber'}
+                          </Badge>
+                          {encerrado && (
+                            <Badge
+                              variant="outline"
+                              className="text-[9px] py-0 px-1.5 font-bold uppercase tracking-wide border-[#FFB020]/60 bg-[#FFB020]/10 text-[#FFB020]"
+                            >
+                              <Ban className="w-2.5 h-2.5 mr-1" aria-hidden="true" />
+                              Encerrado por acordo
+                            </Badge>
+                          )}
+                          {ocorrencia && (
+                            <Badge
+                              variant="outline"
+                              className="text-[9px] py-0 px-1.5 font-mono font-bold uppercase tracking-wide border-[#2A3441] bg-[#0B0F14] text-gray-300"
+                            >
+                              parcela {ocorrencia.numero}/{r.recorrencia_meses ?? '?'}
+                            </Badge>
+                          )}
+                          {emAtraso && (
+                            <Badge
+                              variant="outline"
+                              className="text-[9px] py-0.5 px-1.5 font-bold uppercase tracking-wide border-[#FF5C5C]/60 bg-[#FF5C5C]/15 text-[#FF5C5C]"
+                            >
+                              <AlertTriangle className="w-2.5 h-2.5 mr-1" aria-hidden="true" />
+                              {diasAtraso === 1
+                                ? '1 dia de atraso'
+                                : `${diasAtraso} dias de atraso`}
+                            </Badge>
+                          )}
+                        </div>
+                        <div className="text-[11px] text-gray-500 flex items-center gap-2 mt-0.5 flex-wrap">
+                          <span>{labelGatilho(r)}</span>
+                          {(ocorrencia?.data_prevista || r.data_prevista) && (
+                            <>
+                              <span aria-hidden="true">•</span>
+                              <span className="text-gray-300">
+                                Previsto:{' '}
+                                {formatDateBR(
+                                  ocorrencia?.data_prevista || (r.data_prevista as string),
+                                )}
+                              </span>
+                            </>
+                          )}
+                          {r.contratante && (
+                            <>
+                              <span aria-hidden="true">•</span>
+                              <span>{r.contratante}</span>
+                            </>
+                          )}
+                          {fin && (
+                            <>
+                              <span aria-hidden="true">•</span>
+                              <Badge
+                                variant="outline"
+                                className="text-[9px] py-0 px-1 font-mono"
+                                style={{ borderColor: fin.cor, color: fin.cor }}
+                              >
+                                {fin.nome}
+                              </Badge>
+                            </>
+                          )}
+                          {ehPagar && parcelas.total > 1 ? (
+                            <>
+                              <span aria-hidden="true">•</span>
+                              <span
+                                className={cn(
+                                  'font-mono font-bold',
+                                  parcelas.pagas >= parcelas.total
+                                    ? 'text-gray-400'
+                                    : 'text-[#FF5C5C]',
+                                )}
+                              >
+                                {parcelas.pagas}/{parcelas.total} pagas
+                              </span>
+                              {parcelas.pendentes > 0 && (
+                                <span className="text-gray-500">
+                                  · pendente {formatCurrency(parcelas.valorPendente)}
+                                </span>
+                              )}
+                            </>
+                          ) : null}
+                          {!ehPagar && r.total_parcelas ? (
+                            <>
+                              <span aria-hidden="true">•</span>
+                              <span>{r.total_parcelas}x</span>
+                            </>
+                          ) : null}
+                          {!ehPagar &&
+                          r.recorrencia_meses &&
+                          r.recorrencia_meses >= 2 &&
+                          !ocorrencia ? (
+                            <>
+                              <span aria-hidden="true">•</span>
+                              <Badge
+                                variant="outline"
+                                className="text-[9px] py-0 px-1 font-mono border-amber-400/60 text-amber-400"
+                              >
+                                {r.recorrencia_meses} ocorrências mensais
+                              </Badge>
+                            </>
+                          ) : null}
+                        </div>
+                        {r.observacao && (
+                          <div
+                            className="text-[10px] text-gray-600 italic mt-1 max-w-xl truncate"
+                            title={r.observacao}
+                          >
+                            {r.observacao}
+                          </div>
+                        )}
+                        {r.condicao_extincao && (
+                          <div
+                            className="text-[10px] text-[#FFB020]/90 mt-1 flex items-start gap-1.5 max-w-xl"
+                            title={r.condicao_extincao}
+                          >
+                            <FileWarning
+                              className="w-3 h-3 mt-0.5 flex-shrink-0"
+                              aria-hidden="true"
+                            />
+                            <span className="truncate">
+                              Condição de extinção: {r.condicao_extincao}
+                            </span>
+                          </div>
+                        )}
+                        {ehPagar && parcelas.total > 0 && (
+                          <div className="mt-2 flex items-center gap-2 max-w-md">
+                            <div className="h-1.5 flex-1 rounded-full bg-[#0B0F14] overflow-hidden">
+                              <div
+                                className="h-full rounded-full bg-[#FF5C5C]/70"
+                                style={{
+                                  width: `${parcelas.total ? (parcelas.pagas / parcelas.total) * 100 : 0}%`,
+                                }}
+                              />
+                            </div>
+                            <span className="text-[10px] font-mono text-gray-500 flex-shrink-0">
+                              {parcelas.pagas}/{parcelas.total}
+                            </span>
+                          </div>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-2 flex-shrink-0">
+                        <span
+                          className={cn(
+                            'font-mono font-bold text-base whitespace-nowrap',
+                            emAtraso ? 'text-[#FF5C5C]' : ehPagar ? 'text-white' : 'text-[#00D68F]',
+                          )}
+                          title={
+                            emAtraso ? 'Previsão vencida — definir data na ação ao lado' : undefined
+                          }
+                        >
+                          {emAtraso ? '⚠ ' : ''}
+                          {formatCurrency(Number(r.valor_total))}
+                        </span>
+                        {!ehPagar && (
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            aria-label={
+                              ocorrencia
+                                ? `Editar ocorrência ${ocorrencia.numero} de ${r.descricao}`
+                                : `Editar recebível ${r.descricao}`
+                            }
+                            onClick={() => iniciarEdicao(r)}
+                            className="text-gray-500 hover:text-[#00D68F] hover:bg-[#00D68F]/10 h-8 w-8 cursor-pointer"
+                          >
+                            <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
+                          </Button>
+                        )}
+                        {!ehPagar && (
+                          <Button
+                            size="sm"
+                            onClick={() => {
+                              setConvertendoOcorrenciaId(ocorrencia?.id ?? null)
+                              setConvertendo(r)
+                            }}
+                            className="bg-[#00D68F] hover:bg-[#00B97A] text-[#0B0F14] font-bold text-xs cursor-pointer"
+                          >
+                            <CalendarClock className="w-3.5 h-3.5 mr-1.5" aria-hidden="true" />
+                            {ocorrencia ? 'Definir data (parcela)' : 'Definir data'}
+                          </Button>
+                        )}
+                        {ehPagar && (
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            aria-label={`Ver/editar parcelas do contrato ${r.descricao}`}
+                            onClick={() => setParcelasAberto(r)}
+                            className="text-gray-500 hover:text-[#FFB020] hover:bg-[#FFB020]/10 h-8 w-8 cursor-pointer"
+                          >
+                            <ListChecks className="w-3.5 h-3.5" aria-hidden="true" />
+                          </Button>
+                        )}
+                        {ehPagar && !encerrado && (
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            aria-label={`Encerrar por acordo o contrato ${r.descricao}`}
+                            onClick={() => setEncerrando(r)}
+                            className="border-[#FFB020]/50 text-[#FFB020] hover:bg-[#FFB020]/10 hover:text-[#FFB020] text-xs font-semibold cursor-pointer"
+                          >
+                            <Ban className="w-3.5 h-3.5 mr-1.5" aria-hidden="true" />
+                            Encerrar por acordo
+                          </Button>
+                        )}
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          aria-label={`Excluir contrato ${r.descricao}`}
+                          onClick={() => handleExcluir(r.id, r.descricao)}
+                          className="text-gray-500 hover:text-[#FF5C5C] h-8 w-8 cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                        </Button>
+                      </div>
+                    </div>
+                  )
+                })}
+              </div>
+            )}
+          </CardContent>
+        </Card>
+      )}
+
+      {/* CONVERTIDOS (HISTÓRICO MANTIDO) — só no modo planilha */}
+      {modoVisao === 'planilha' && recebiveisConvertidos.length > 0 && (
         <Card className="bg-[#141A22] border-[#232B36] text-white shadow-xl">
           <CardHeader className="pb-3 border-b border-[#232B36]">
             <CardTitle className="text-base font-bold text-white flex items-center gap-2">
