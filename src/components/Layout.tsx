@@ -215,6 +215,25 @@ export default function Layout() {
           })}
         </nav>
 
+        {/* Entrada discreta do painel do dono (comercialização etapa 1) */}
+        {ehDonoSistema && (
+          <div className="px-3 pb-2 hidden md:block">
+            <NavLink
+              to="/organizacoes"
+              className={({ isActive }) =>
+                `flex items-center gap-3 px-3 py-2 rounded-lg text-xs font-medium transition-all ${
+                  isActive
+                    ? 'bg-[#00D68F]/10 text-[#00D68F] border border-[#00D68F]/20'
+                    : 'text-gray-500 hover:text-gray-300 hover:bg-[#1A222D] border border-transparent'
+                }`
+              }
+            >
+              <Briefcase className="w-3.5 h-3.5 shrink-0" />
+              <span>Painel do dono · Organizações</span>
+            </NavLink>
+          </div>
+        )}
+
         {/* Rodapé com Usuário & Logout */}
         <div className="p-3 border-t border-[#232B36] bg-[#0E131A]/80">
           <div className="flex items-center justify-between">
@@ -254,25 +273,6 @@ export default function Layout() {
           }}
           className="fixed inset-0 bg-black/60 z-20 md:hidden backdrop-blur-xs"
         />
-      )}
-
-      {/* Entrada discreta do painel do dono (comercialização etapa 1) */}
-      {ehDonoSistema && (
-        <div className="px-3 pb-2 hidden md:block">
-          <NavLink
-            to="/organizacoes"
-            className={({ isActive }) =>
-              `flex items-center gap-3 px-3 py-2 rounded-lg text-xs font-medium transition-all ${
-                isActive
-                  ? 'bg-[#00D68F]/10 text-[#00D68F] border border-[#00D68F]/20'
-                  : 'text-gray-500 hover:text-gray-300 hover:bg-[#1A222D] border border-transparent'
-              }`
-            }
-          >
-            <Briefcase className="w-3.5 h-3.5 shrink-0" />
-            <span>Painel do dono · Organizações</span>
-          </NavLink>
-        </div>
       )}
 
       {/* Conteúdo Principal */}
