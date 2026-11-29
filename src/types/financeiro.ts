@@ -239,7 +239,8 @@ export interface BuscaSalva {
   filtro_financeiro_id?: string | null
   filtro_tipo: 'todos' | 'credito' | 'debito'
   filtro_status: 'todos' | 'previsto' | 'realizado'
-  filtro_conta_id?: string | null
+  // Coluna real em buscas_salvas: filtro_conta (texto; 'todas' ou o id da conta)
+  filtro_conta?: string | null
   filtro_data_inicio?: string | null
   filtro_data_fim?: string | null
   created_at?: string
@@ -268,7 +269,8 @@ export interface RelatorioSalvo {
   termo: string
   filtro_tipo: 'todos' | 'credito' | 'debito'
   filtro_status: 'todos' | 'previsto' | 'realizado'
-  filtro_conta_id?: string | null
+  // Coluna real em relatorios_salvos: filtro_conta (texto; 'todas' ou o id da conta)
+  filtro_conta?: string | null
   filtro_data_inicio?: string | null
   filtro_data_fim?: string | null
   filtros_texto?: string | null

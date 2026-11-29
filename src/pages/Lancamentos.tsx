@@ -35,8 +35,37 @@ import {
   Loader2,
   RefreshCw,
   Download,
+  FileBarChart2,
+  Printer,
+  Save,
+  PencilLine,
+  FolderPlus,
+  FolderOpen as FolderOpenIcon,
 } from 'lucide-react'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
+import { Pencil, Tag, ChevronDown } from 'lucide-react'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
+import { Switch } from '@/components/ui/switch'
 import {
   Command,
   CommandEmpty,
@@ -69,6 +98,9 @@ import {
   excluirChipBusca,
   salvarRelatorioSalvo,
   listarPastasRelatorios,
+  criarPastaRelatorios,
+  descreverFiltros,
+  totaisRelatorioBusca,
   type ChipBusca,
 } from '@/lib/relatorioBusca'
 import { useAcessoFinanceiros } from '@/hooks/use-acesso-financeiros'
@@ -178,6 +210,18 @@ export default function LancamentosPage() {
   const [pastaRelatorioSalvar, setPastaRelatorioSalvar] = useState('')
   const [modoRelatorioSalvar, setModoRelatorioSalvar] = useState<'vivo' | 'congelado'>('vivo')
   const [salvandoRelatorio, setSalvandoRelatorio] = useState(false)
+  const [novaPastaNome, setNovaPastaNome] = useState('')
+  const [criandoNovaPasta, setCriandoNovaPasta] = useState(false)
+  const [erroImpressao, setErroImpressao] = useState<string | null>(null)
+  const [gerandoImpressao, setGerandoImpressao] = useState(false)
+  const [linhasRelatorio, setLinhasRelatorio] = useState<
+    ReturnType<typeof gerarLinhaRelatorioBusca>
+  >([])
+  const [totaisRelatorio, setTotaisRelatorio] = useState({
+    creditos: 0,
+    debitos: 0,
+    saldo: 0,
+  })
 
   // Financeiros visíveis ao usuário logado (master = todos; membro = só liberados)
   const { financeiros: finsAcesso } = useAcessoFinanceiros()
@@ -900,18 +944,18 @@ export default function LancamentosPage() {
   }
 
   // ===== CHIPS DE BUSCAS SALVAS =====
-  const [chipsCarregados, setChipsCarregados] = useState(false)
   const [chipNovoNome, setChipNovoNome] = useState('')
   const [chipSalvandoOpen, setChipSalvandoOpen] = useState(false)
-  useEffect(() => {
-    if (chipsCarregados) return
-    setChipsCarregados(true)
+  const carregarChips = useCallback(() => {
     carregarChipsBusca()
       .then(setChips)
       .catch(() => {
-        /* silencioso: chips são opcional */
+        /* silencioso: chips são opcionais */
       })
-  }, [chipsCarregados])
+  }, [])
+  useEffect(() => {
+    carregarChips()
+  }, [carregarChips])
 
   const filtroAtual: FiltroBusca = {
     termo: filtroBusca,
@@ -1007,7 +1051,49 @@ export default function LancamentosPage() {
       })
       return
     }
+    const linhas = gerarLinhaRelatorioBusca(lancamentosFiltrados, contextoRelatorio)
+    setLinhasRelatorio(linhas)
+    setTotaisRelatorio(totaisRelatorioBusca(linhas))
+    setErroImpressao(null)
     setRelatorioAberto(true)
+  }
+
+  // Impressão em janela dedicada (fundo branco, totais no cabeçalho)
+  const imprimirAgora = () => {
+    setGerandoImpressao(true)
+    try {
+      imprimirRelatorioBusca(
+        nomeFinanceiroAtual(),
+        descreverFiltros(filtroAtual, contextoRelatorio),
+        linhasRelatorio.length > 0
+          ? linhasRelatorio
+          : gerarLinhaRelatorioBusca(lancamentosFiltrados, contextoRelatorio),
+      )
+      setErroImpressao(null)
+    } catch (err: any) {
+      // Pop-up bloqueado é o caso mais comum: orientar o usuário em vez de falhar calado
+      const msg =
+        err?.name === 'SecurityError' || /blocked|bloquead/i.test(err?.message || '')
+          ? 'O navegador bloqueou a janela de impressão. Permita pop-ups para este site e tente de novo.'
+          : err?.message || 'Não foi possível abrir a janela de impressão.'
+      setErroImpressao(msg)
+      toast({ variant: 'destructive', title: 'Erro ao imprimir', description: msg })
+    } finally {
+      setGerandoImpressao(false)
+    }
+  }
+
+  // CSV do resultado filtrado (mesmas linhas do painel de relatório)
+  const baixarCSVAgora = () => {
+    const linhas =
+      linhasRelatorio.length > 0
+        ? linhasRelatorio
+        : gerarLinhaRelatorioBusca(lancamentosFiltrados, contextoRelatorio)
+    baixarCSVRelatorioBusca(
+      nomeFinanceiroAtual(),
+      descreverFiltros(filtroAtual, contextoRelatorio),
+      linhas,
+    )
   }
 
   const contextoRelatorio = useMemo(
@@ -1036,6 +1122,11 @@ export default function LancamentosPage() {
     ],
   )
 
+  // Nome do financeiro do filtro atual (para o texto dos filtros do relatório)
+  const nomeFinanceiroAtual = () =>
+    financeiros.find((f) => f.id === selectedFinId)?.nome ||
+    (selectedFinId ? '' : 'Todas as empresas')
+
   const salvarRelatorioNaPasta = async () => {
     if (!nomeRelatorioSalvar.trim() || !pastaRelatorioSalvar) return
     setSalvandoRelatorio(true)
@@ -1045,6 +1136,7 @@ export default function LancamentosPage() {
         nome: nomeRelatorioSalvar.trim(),
         modo: modoRelatorioSalvar,
         filtro: filtroAtual,
+        filtrosTexto: descreverFiltros(filtroAtual, nomeFinanceiroAtual()),
         lancamentos: lancamentosFiltrados,
         contas,
         planos,
@@ -1058,12 +1150,28 @@ export default function LancamentosPage() {
             : 'Relatório vivo salvo',
         description: 'Veja em Relatórios no menu.',
       })
-      // Pastas podem ter sido criadas na outra tela; invalida o cache
-      queryClient?.invalidateQueries({ queryKey: ['pastas-relatorios'] })
     } catch (err: any) {
       toast({ variant: 'destructive', title: 'Erro ao salvar relatório', description: err.message })
     } finally {
       setSalvandoRelatorio(false)
+    }
+  }
+
+  // Cria uma pasta nova direto no diálogo de salvar relatório
+  const criarPastaNoDialogo = async () => {
+    const nome = novaPastaNome.trim()
+    if (!nome) return
+    setCriandoNovaPasta(true)
+    try {
+      const pasta = await criarPastaRelatorios(nome)
+      setPastasRelatorios((prev) => [...prev, pasta].sort((a, b) => a.nome.localeCompare(b.nome)))
+      setPastaRelatorioSalvar(pasta.id)
+      setNovaPastaNome('')
+      toast({ title: 'Pasta criada', description: `Pasta "${pasta.nome}" disponível.` })
+    } catch (err: any) {
+      toast({ variant: 'destructive', title: 'Erro ao criar pasta', description: err.message })
+    } finally {
+      setCriandoNovaPasta(false)
     }
   }
 
@@ -1747,6 +1855,92 @@ export default function LancamentosPage() {
             </div>
           </div>
 
+          {/* CHIPS DE BUSCAS SALVAS: clicar refaz a busca; renomear/excluir no menu */}
+          {chips.length > 0 && (
+            <div className="flex items-center gap-2 flex-wrap pt-3">
+              <span className="text-[10px] text-gray-400 uppercase font-bold">Buscas salvas</span>
+              {chips.map((chip) => (
+                <div key={chip.id} className="flex items-center">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      aplicarFiltroBusca({
+                        termo: chip.termo,
+                        financeiroId: chip.financeiroId,
+                        tipo: chip.tipo,
+                        status: chip.status,
+                        contaId: chip.contaId,
+                        dataInicio: chip.dataInicio,
+                        dataFim: chip.dataFim,
+                      })
+                      document
+                        .getElementById('listagem-lancamentos')
+                        ?.scrollIntoView({ behavior: 'smooth' })
+                    }}
+                    title={`Refazer busca: ${chip.nome}`}
+                    className="max-w-[220px] truncate rounded-l-full border border-[#00D68F]/40 bg-[#00D68F]/10 px-3 py-1 text-xs text-[#00D68F] hover:bg-[#00D68F]/20 cursor-pointer"
+                  >
+                    {chip.nome}
+                  </button>
+                  <DropdownMenu>
+                    <DropdownMenuTrigger asChild>
+                      <button
+                        type="button"
+                        aria-label={`Opções da busca salva ${chip.nome}`}
+                        className="rounded-r-full border border-l-0 border-[#00D68F]/40 bg-[#00D68F]/10 px-1.5 py-1 text-[#00D68F] hover:bg-[#00D68F]/20 cursor-pointer"
+                      >
+                        <ChevronDown className="w-3 h-3" />
+                      </button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent className="bg-[#141A22] border-[#232B36] text-white">
+                      <DropdownMenuItem
+                        onClick={() => {
+                          setChipRenomear(chip)
+                          setChipNovoNome(chip.nome)
+                        }}
+                      >
+                        <Pencil className="w-3.5 h-3.5 mr-2" />
+                        Renomear
+                      </DropdownMenuItem>
+                      <DropdownMenuItem
+                        onClick={() => setChipParaExcluir(chip)}
+                        className="text-[#FF5C5C] focus:text-[#FF5C5C]"
+                      >
+                        <Trash2 className="w-3.5 h-3.5 mr-2" />
+                        Excluir
+                      </DropdownMenuItem>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {/* AÇÕES SOBRE O RESULTADO: salvar busca atual como chip + gerar relatório */}
+          <div className="flex items-center gap-2 flex-wrap pt-3">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                setChipNovoNome('')
+                setChipSalvandoOpen(true)
+              }}
+              className="border-[#232B36] text-gray-300 hover:text-white hover:bg-[#1E2633]"
+            >
+              <Tag className="w-3.5 h-3.5 mr-2" />
+              Salvar busca
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={gerarRelatorio}
+              className="border-[#00D68F]/40 text-[#00D68F] hover:bg-[#00D68F]/10"
+            >
+              <FileBarChart2 className="w-3.5 h-3.5 mr-2" />
+              Gerar relatório
+            </Button>
+          </div>
+
           {/* Barra de Filtros */}
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2 pt-3">
             <div>
@@ -2152,6 +2346,321 @@ export default function LancamentosPage() {
         editarRecebivelId={recebivelIdParaEditar}
         editarOcorrenciaId={ocorrenciaIdParaEditar}
       />
+
+      {/* PAINEL DO RELATÓRIO DA BUSCA ATUAL (totais + imprimir + CSV + salvar) */}
+      <Dialog open={relatorioAberto} onOpenChange={setRelatorioAberto}>
+        <DialogContent className="bg-[#141A22] border-[#232B36] text-white max-w-3xl max-h-[85dvh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle>Relatório da busca</DialogTitle>
+            <DialogDescription className="text-gray-400">
+              {descreverFiltros(filtroAtual, nomeFinanceiroAtual())}
+            </DialogDescription>
+          </DialogHeader>
+
+          {/* Totais da busca atual */}
+          <div className="grid grid-cols-3 gap-3">
+            <div className="rounded-lg border border-[#232B36] bg-[#0B0F14] p-3">
+              <p className="text-[10px] uppercase font-bold text-gray-400">Créditos (realizados)</p>
+              <p className="text-lg font-bold text-[#00D68F] font-mono">
+                + {formatCurrency(totaisRelatorio.creditos)}
+              </p>
+            </div>
+            <div className="rounded-lg border border-[#232B36] bg-[#0B0F14] p-3">
+              <p className="text-[10px] uppercase font-bold text-gray-400">Débitos (realizados)</p>
+              <p className="text-lg font-bold text-[#FF5C5C] font-mono">
+                − {formatCurrency(totaisRelatorio.debitos)}
+              </p>
+            </div>
+            <div className="rounded-lg border border-[#232B36] bg-[#0B0F14] p-3">
+              <p className="text-[10px] uppercase font-bold text-gray-400">Saldo</p>
+              <p
+                className={`text-lg font-bold font-mono ${
+                  totaisRelatorio.saldo < 0 ? 'text-[#FF5C5C]' : 'text-white'
+                }`}
+              >
+                {formatCurrency(totaisRelatorio.saldo)}
+              </p>
+            </div>
+          </div>
+          <p className="text-xs text-gray-500">
+            {linhasRelatorio.length} lançamento(s) no resultado filtrado.
+          </p>
+
+          {erroImpressao && (
+            <Alert className="border-[#FF5C5C]/40 bg-[#FF5C5C]/10">
+              <AlertTriangle className="w-4 h-4 text-[#FF5C5C]" />
+              <AlertDescription className="text-[#FF5C5C] text-xs">
+                {erroImpressao}
+              </AlertDescription>
+            </Alert>
+          )}
+
+          <DialogFooter className="gap-2 sm:gap-0">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={imprimirAgora}
+              disabled={gerandoImpressao}
+              className="border-[#232B36] text-gray-300 hover:text-white hover:bg-[#1E2633] cursor-pointer"
+            >
+              <Printer className={`w-3.5 h-3.5 mr-2 ${gerandoImpressao ? 'animate-pulse' : ''}`} />
+              Imprimir
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={baixarCSVAgora}
+              className="border-[#232B36] text-gray-300 hover:text-white hover:bg-[#1E2633] cursor-pointer"
+            >
+              <Download className="w-3.5 h-3.5 mr-2" />
+              Baixar CSV
+            </Button>
+            <Button
+              size="sm"
+              onClick={() => {
+                setNomeRelatorioSalvar('')
+                setPastaRelatorioSalvar(pastasRelatorios[0]?.id || '')
+                setModoRelatorioSalvar('vivo')
+                setSalvarRelatorioOpen(true)
+              }}
+              className="bg-[#00D68F] hover:bg-[#00B97A] text-[#0B0F14] font-semibold cursor-pointer"
+            >
+              <Save className="w-3.5 h-3.5 mr-2" />
+              Salvar relatório
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* SALVAR BUSCA ATUAL COMO CHIP */}
+      <Dialog open={chipSalvandoOpen} onOpenChange={setChipSalvandoOpen}>
+        <DialogContent className="bg-[#141A22] border-[#232B36] text-white max-w-md">
+          <DialogHeader>
+            <DialogTitle>Salvar busca atual</DialogTitle>
+            <DialogDescription className="text-gray-400">
+              A busca vira um chip acima do campo de busca: clicar nele refaz os filtros atuais.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-2">
+            <Label htmlFor="chip-nome" className="text-xs text-gray-300">
+              Nome da busca
+            </Label>
+            <Input
+              id="chip-nome"
+              value={chipNovoNome}
+              onChange={(e) => setChipNovoNome(e.target.value)}
+              placeholder="Ex.: HB20 pastilha de freio"
+              className="bg-[#0B0F14] border-[#232B36] text-white"
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault()
+                  salvarChipAtual()
+                }
+              }}
+            />
+          </div>
+          <DialogFooter>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setChipSalvandoOpen(false)}
+              className="border-[#232B36] text-gray-300 hover:text-white hover:bg-[#1E2633] cursor-pointer"
+            >
+              Cancelar
+            </Button>
+            <Button
+              size="sm"
+              onClick={salvarChipAtual}
+              disabled={!chipNovoNome.trim()}
+              className="bg-[#00D68F] hover:bg-[#00B97A] text-[#0B0F14] font-semibold cursor-pointer"
+            >
+              Salvar chip
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* RENOMEAR CHIP */}
+      <Dialog open={!!chipRenomear} onOpenChange={(aberto) => !aberto && setChipRenomear(null)}>
+        <DialogContent className="bg-[#141A22] border-[#232B36] text-white max-w-md">
+          <DialogHeader>
+            <DialogTitle>Renomear busca salva</DialogTitle>
+            <DialogDescription className="text-gray-400">
+              Novo nome para o chip “{chipRenomear?.nome}”.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-2">
+            <Label htmlFor="chip-renomear" className="text-xs text-gray-300">
+              Novo nome
+            </Label>
+            <Input
+              id="chip-renomear"
+              value={chipNovoNome}
+              onChange={(e) => setChipNovoNome(e.target.value)}
+              className="bg-[#0B0F14] border-[#232B36] text-white"
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault()
+                  renomearChipAtual()
+                }
+              }}
+            />
+          </div>
+          <DialogFooter>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setChipRenomear(null)}
+              className="border-[#232B36] text-gray-300 hover:text-white hover:bg-[#1E2633] cursor-pointer"
+            >
+              Cancelar
+            </Button>
+            <Button
+              size="sm"
+              onClick={renomearChipAtual}
+              disabled={!chipNovoNome.trim()}
+              className="bg-[#00D68F] hover:bg-[#00B97A] text-[#0B0F14] font-semibold cursor-pointer"
+            >
+              Renomear
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* EXCLUIR CHIP */}
+      <AlertDialog
+        open={!!chipParaExcluir}
+        onOpenChange={(aberto) => {
+          if (!aberto) setChipParaExcluir(null)
+        }}
+      >
+        <AlertDialogContent className="bg-[#141A22] border-[#232B36] text-white">
+          <AlertDialogHeader>
+            <AlertDialogTitle>Excluir busca salva?</AlertDialogTitle>
+            <AlertDialogDescription className="text-gray-300">
+              O chip “{chipParaExcluir?.nome}” será removido para este usuário.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel className="bg-[#0B0F14] border-[#232B36] text-gray-300 hover:text-white hover:bg-[#1E2633] cursor-pointer">
+              Manter
+            </AlertDialogCancel>
+            <AlertDialogAction
+              onClick={excluirChipAtual}
+              className="bg-[#FF5C5C] hover:bg-[#FF5C5C]/85 text-[#0B0F14] font-bold cursor-pointer"
+            >
+              Sim, excluir
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      {/* SALVAR RELATÓRIO: pasta (existente ou nova) + modo vivo/congelado */}
+      <Dialog open={salvarRelatorioOpen} onOpenChange={setSalvarRelatorioOpen}>
+        <DialogContent className="bg-[#141A22] border-[#232B36] text-white max-w-md">
+          <DialogHeader>
+            <DialogTitle>Salvar relatório</DialogTitle>
+            <DialogDescription className="text-gray-400">
+              VIVO refaz a busca ao abrir; CONGELADO grava o resultado de hoje (imutável).
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-3">
+            <div className="space-y-1.5">
+              <Label htmlFor="rel-nome" className="text-xs text-gray-300">
+                Nome do relatório
+              </Label>
+              <Input
+                id="rel-nome"
+                value={nomeRelatorioSalvar}
+                onChange={(e) => setNomeRelatorioSalvar(e.target.value)}
+                placeholder="Ex.: HB20 — manutenções 2026"
+                className="bg-[#0B0F14] border-[#232B36] text-white"
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="rel-pasta" className="text-xs text-gray-300">
+                Pasta
+              </Label>
+              <Select value={pastaRelatorioSalvar} onValueChange={setPastaRelatorioSalvar}>
+                <SelectTrigger id="rel-pasta" className="bg-[#0B0F14] border-[#232B36] text-white">
+                  <SelectValue placeholder="Escolha a pasta" />
+                </SelectTrigger>
+                <SelectContent className="bg-[#141A22] border-[#232B36] text-white">
+                  {pastasRelatorios.map((p) => (
+                    <SelectItem key={p.id} value={p.id}>
+                      {p.nome}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="flex items-end gap-2">
+              <div className="flex-1 space-y-1.5">
+                <Label htmlFor="rel-nova-pasta" className="text-xs text-gray-300">
+                  Ou crie uma pasta nova
+                </Label>
+                <Input
+                  id="rel-nova-pasta"
+                  value={novaPastaNome}
+                  onChange={(e) => setNovaPastaNome(e.target.value)}
+                  placeholder="Nome da nova pasta"
+                  className="bg-[#0B0F14] border-[#232B36] text-white"
+                />
+              </div>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={criarPastaNoDialogo}
+                disabled={!novaPastaNome.trim() || criandoNovaPasta}
+                className="border-[#232B36] text-gray-300 hover:text-white hover:bg-[#1E2633] cursor-pointer mb-0.5"
+              >
+                <FolderPlus className="w-3.5 h-3.5 mr-2" />
+                Criar
+              </Button>
+            </div>
+            <div className="flex items-center justify-between rounded-lg border border-[#232B36] bg-[#0B0F14] p-3">
+              <div>
+                <p className="text-xs font-semibold text-white">
+                  {modoRelatorioSalvar === 'congelado' ? 'Congelado' : 'Vivo'}
+                </p>
+                <p className="text-[11px] text-gray-400">
+                  {modoRelatorioSalvar === 'congelado'
+                    ? 'Grava os dados de hoje; não muda depois.'
+                    : 'Refaz a busca com dados atuais ao abrir.'}
+                </p>
+              </div>
+              <Switch
+                checked={modoRelatorioSalvar === 'congelado'}
+                onCheckedChange={(v) => setModoRelatorioSalvar(v ? 'congelado' : 'vivo')}
+                aria-label="Alternar entre relatório vivo e congelado"
+              />
+            </div>
+          </div>
+          <DialogFooter>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setSalvarRelatorioOpen(false)}
+              className="border-[#232B36] text-gray-300 hover:text-white hover:bg-[#1E2633] cursor-pointer"
+            >
+              Cancelar
+            </Button>
+            <Button
+              size="sm"
+              onClick={salvarRelatorioNaPasta}
+              disabled={!nomeRelatorioSalvar.trim() || !pastaRelatorioSalvar || salvandoRelatorio}
+              className="bg-[#00D68F] hover:bg-[#00B97A] text-[#0B0F14] font-semibold cursor-pointer"
+            >
+              {salvandoRelatorio ? (
+                <Loader2 className="w-3.5 h-3.5 mr-2 animate-spin" />
+              ) : (
+                <Save className="w-3.5 h-3.5 mr-2" />
+              )}
+              Salvar
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       {/* Confirmação de exclusão de recorrente (Projeção Anual) */}
       <AlertDialog

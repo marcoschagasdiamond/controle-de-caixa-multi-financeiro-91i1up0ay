@@ -61,5 +61,7 @@ const FILTROS_VALIDOS = ['todos', 'credito', 'debito', 'previsto', 'realizado']
 export function tipoFiltroBusca<
   T extends 'todos' | 'credito' | 'debito' | 'previsto' | 'realizado',
 >(v: T | null | undefined): T {
-  return v && FILTROS_VALIDOS.includes(v) ? v : 'todos'
+  if (v && (FILTROS_VALIDOS as readonly string[]).includes(v)) return v
+  // Fallback 'todos' (comportamento mantido); os domínios chamadores sempre o incluem
+  return 'todos' as unknown as T
 }

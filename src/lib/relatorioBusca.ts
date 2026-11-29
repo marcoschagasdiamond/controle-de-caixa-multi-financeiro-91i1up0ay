@@ -303,6 +303,19 @@ export async function listarPastasRelatorios(): Promise<{ id: string; nome: stri
   return (data as { id: string; nome: string }[]) || []
 }
 
+export async function criarPastaRelatorios(nome: string): Promise<{ id: string; nome: string }> {
+  const {
+    data: { user },
+  } = await supabase.auth.getUser()
+  if (!user) throw new Error('Usuário não autenticado')
+  const { data, error } = await (supabase.from('relatorios_pastas') as any)
+    .insert({ nome, user_id: user.id })
+    .select('id, nome')
+    .single()
+  if (error) throw error
+  return data as { id: string; nome: string }
+}
+
 export async function salvarRelatorioSalvo(p: SalvarRelatorioPayload): Promise<void> {
   // filtrosTexto: descrição legível dos filtros — guardada no snapshot do
   // congelado para que o relatório impresso explique a si mesmo.

@@ -302,7 +302,8 @@ export default function RelatoriosPage() {
             financeiroId: r.financeiro_id || '',
             tipo: r.filtro_tipo || 'todos',
             status: r.filtro_status || 'todos',
-            contaId: r.filtro_conta_id || 'todas',
+            // A coluna real é filtro_conta (texto; 'todas' ou o id da conta)
+            contaId: r.filtro_conta || 'todas',
             dataInicio: r.filtro_data_inicio || '',
             dataFim: r.filtro_data_fim || '',
           },
