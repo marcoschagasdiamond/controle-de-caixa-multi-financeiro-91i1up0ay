@@ -119,6 +119,7 @@ export function RecebiveisSemData({
   editarRecebivelId,
   editarOcorrenciaId,
 }: Props) {
+  const { toast } = useToast()
   const [recebiveis, setRecebiveis] = useState<RecebivelSemData[]>([])
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
