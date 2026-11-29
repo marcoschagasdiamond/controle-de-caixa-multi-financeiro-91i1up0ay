@@ -680,6 +680,24 @@ export function RecebiveisSemData({
 
   return (
     <div id="recebiveis-sem-data" className="space-y-6 scroll-mt-24">
+      {/* DASHBOARD — no modo dashboard aparece NO TOPO, acima do card de cadastro */}
+      {modoVisao === 'dashboard' && (
+        <Card className="bg-[#141A22] border-[#232B36] text-white shadow-xl">
+          <CardContent className="pt-6">
+            <DashboardContratos
+              contratos={contratosDashboard}
+              financeiroFiltroNome={financeiroFiltro?.nome}
+              situacao={situacaoContrato}
+              onVerNaPlanilha={(id) => {
+                setModoVisao('planilha')
+                const alvo = recebiveis.find((r) => r.id === id)
+                if (alvo) iniciarEdicao(alvo)
+              }}
+            />
+          </CardContent>
+        </Card>
+      )}
+
       {/* CADASTRO — borda âmbar e título "Editando: …" no modo edição */}
       <div ref={formularioRef} className="scroll-mt-24">
         <Card
@@ -1158,24 +1176,6 @@ export function RecebiveisSemData({
           </CardContent>
         </Card>
       </div>
-
-      {/* DASHBOARD — cards, destaques e listas, a partir do MESMO estado */}
-      {modoVisao === 'dashboard' && (
-        <Card className="bg-[#141A22] border-[#232B36] text-white shadow-xl">
-          <CardContent className="pt-6">
-            <DashboardContratos
-              contratos={contratosDashboard}
-              financeiroFiltroNome={financeiroFiltro?.nome}
-              situacao={situacaoContrato}
-              onVerNaPlanilha={(id) => {
-                setModoVisao('planilha')
-                const alvo = recebiveis.find((r) => r.id === id)
-                if (alvo) iniciarEdicao(alvo)
-              }}
-            />
-          </CardContent>
-        </Card>
-      )}
 
       {/* LISTA DE PENDENTES — só no modo planilha */}
       {modoVisao === 'planilha' && (
