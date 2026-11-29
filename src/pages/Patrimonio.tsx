@@ -7,7 +7,7 @@
 // Visual: fundo #0B0F14, cards #141A22, bordas #232B36/#2A3441, verde
 // #00D68F, vermelho #FF5C5C, anel de foco ring-[#00D68F]/25.
 // =====================================================================
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { toast } from '@/hooks/use-toast'
 import { useAcessoFinanceiros } from '@/hooks/use-acesso-financeiros'
 import { useAuth } from '@/hooks/use-auth'
@@ -193,6 +193,32 @@ export default function PatrimonioPage() {
     FinanceiroService.getContas()
       .then(setContas)
       .catch(() => setContas([]))
+  }, [user])
+
+  // REVALIDAÇÃO MULTIUSUÁRIO (mesmo padrão do Painel/Lançamentos): ao voltar o foco
+  // para a janela (ou trocar de aba e voltar), recarrega os bens do banco. Throttle
+  // de 15s; nunca roda com a ficha aberta em edição nem com salvamento/exclusão em curso.
+  const ultimaCargaRef = useRef(Date.now())
+  useEffect(() => {
+    if (!user) return
+    const revalidar = () => {
+      if (document.visibilityState !== 'visible') return
+      if (carregando || salvando || excluindo || aberta) return
+      const agora = Date.now()
+      if (agora - ultimaCargaRef.current < 15000) return
+      ultimaCargaRef.current = agora
+      setCarregando(true)
+      PatrimonioService.getBens(user.id)
+        .then(setBens)
+        .catch(() => {})
+        .finally(() => setCarregando(false))
+    }
+    window.addEventListener('focus', revalidar)
+    document.addEventListener('visibilitychange', revalidar)
+    return () => {
+      window.removeEventListener('focus', revalidar)
+      document.removeEventListener('visibilitychange', revalidar)
+    }
   }, [user])
 
   // Bem vendido: atualiza/insere na lista (troca pode ser novo bem) e sai dos ativos

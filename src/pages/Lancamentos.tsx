@@ -225,6 +225,13 @@ export default function LancamentosPage() {
   const [formError, setFormError] = useState<string | null>(null)
   const [erroContraparte, setErroContraparte] = useState<string | null>(null)
 
+  // Throttle da revalidação por foco/visibilidade (multiusuário): marca quando o
+  // usuário criou/editou algo localmente; evita recarregar por cima do estado atual.
+  const ultimaAlteracaoLocalRef = useRef(0)
+  const marcarAlteracaoLocal = useCallback(() => {
+    ultimaAlteracaoLocalRef.current = Date.now()
+  }, [])
+
   // Filtros da Listagem (o filtro de FINANCEIRO saiu daqui: a lista é sempre
   // filtrada pela empresa escolhida no card do Passo 1)
   const [filtroConta, setFiltroConta] = useState<string>('todas')
@@ -294,6 +301,7 @@ export default function LancamentosPage() {
           : campo === 'data_vencimento'
             ? { data_vencimento: valor || null }
             : ({ [campo]: valor || null } as Partial<Lancamento>)
+      marcarAlteracaoLocal()
       const atualizado = await FinanceiroService.updateLancamento(id, payload)
       setLancamentos((prev) => prev.map((l) => (l.id === id ? { ...l, ...atualizado } : l)))
       toast({
@@ -302,7 +310,7 @@ export default function LancamentosPage() {
         duration: 2000,
       })
     },
-    [],
+    [marcarAlteracaoLocal],
   )
 
   // Status alterna na própria lista (clique no badge): previsto <-> realizado.
@@ -312,6 +320,7 @@ export default function LancamentosPage() {
     async (l: Lancamento) => {
       const novoStatus = l.status === 'realizado' ? 'previsto' : 'realizado'
       setIdSalvandoStatus(l.id)
+      marcarAlteracaoLocal()
       try {
         // Regra existente do sistema: marcar realizado usa a data de HOJE,
         // sem tocar no vencimento original (mantém o histórico de atraso).
@@ -397,7 +406,7 @@ export default function LancamentosPage() {
   }, [finsAcesso, selectedFinId])
 
   // Carregar dados iniciais
-  const carregarDados = async () => {
+  const carregarDados = useCallback(async () => {
     try {
       setLoading(true)
       const [cts, pls, lcs, rcs] = await Promise.all([
@@ -420,10 +429,41 @@ export default function LancamentosPage() {
     } finally {
       setLoading(false)
     }
-  }
+  }, [])
 
   useEffect(() => {
     carregarDados()
+    ultimaCargaRef.current = Date.now()
+  }, [carregarDados])
+
+  // REVALIDAÇÃO MULTIUSUÁRIO (idêntica ao Painel/Index): quando outro usuário (ex.: membro da equipe) cadastra
+  // lançamentos com esta tela aberta, a lista e os saldos ficam velhos até um F5.
+  // Ao voltar o foco para a janela (ou trocar de aba e voltar), recarrega do banco.
+  // carregarDados só toca estados de DADOS (contas, planos, lançamentos, recorrentes) —
+  // não zera nenhum campo do formulário em edição (editandoId/editandoRecorrenteId
+  // permanecem intactos). Throttle de 15s evita martelar o banco a cada foco.
+  const ultimaCargaRef = useRef(Date.now())
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    const revalidar = () => {
+      if (document.visibilityState !== 'visible') return
+      if (saving || loading) return
+      const agora = Date.now()
+      if (agora - ultimaCargaRef.current < 15000) return
+      // Se o próprio usuário alterou algo há menos de 30s, o estado local é
+      // mais novo que o banco — revalidar de qualquer forma seria pisar nele.
+      if (agora - ultimaAlteracaoLocalRef.current < 30000) return
+      ultimaCargaRef.current = agora
+      carregarDados()
+    }
+    ultimaCargaRef.current = Date.now()
+    window.addEventListener('focus', revalidar)
+    document.addEventListener('visibilitychange', revalidar)
+    return () => {
+      window.removeEventListener('focus', revalidar)
+      document.removeEventListener('visibilitychange', revalidar)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
   // SEGREGAÇÃO PATRIMONIAL: as contas mostram SOMENTE as do financeiro selecionado.
@@ -688,6 +728,7 @@ export default function LancamentosPage() {
 
     try {
       setSaving(true)
+      marcarAlteracaoLocal()
 
       // MODO EDIÇÃO DE RECORRENTE: atualiza a programação (sem criar lançamento).
       // dia_mes vem do dia da data informada; em modo contínuo limpa total_parcelas.
@@ -866,6 +907,7 @@ export default function LancamentosPage() {
   const handleExcluirLancamento = async (id: string) => {
     if (!window.confirm('Deseja realmente excluir este lançamento?')) return
     try {
+      marcarAlteracaoLocal()
       await FinanceiroService.deleteLancamento(id)
       setLancamentos((prev) => prev.filter((l) => l.id !== id))
       toast({

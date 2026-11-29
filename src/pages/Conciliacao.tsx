@@ -114,6 +114,29 @@ export default function ConciliacaoPage() {
     carregarDados()
   }, [])
 
+  // REVALIDAÇÃO MULTIUSUÁRIO (mesmo padrão do Painel/Lançamentos): ao voltar o foco
+  // para a janela (ou trocar de aba e voltar), recarrega os dados do banco. Throttle
+  // de 15s evita martelar o banco a cada foco; conciliando/salvando regra, pula.
+  const ultimaCargaRef = useRef(Date.now())
+  useEffect(() => {
+    const revalidar = () => {
+      if (document.visibilityState !== 'visible') return
+      if (loading || importing) return
+      const agora = Date.now()
+      if (agora - ultimaCargaRef.current < 15000) return
+      ultimaCargaRef.current = agora
+      carregarDados()
+      if (selectedFinId && selectedContaId) carregarItensDaConta()
+    }
+    window.addEventListener('focus', revalidar)
+    document.addEventListener('visibilitychange', revalidar)
+    return () => {
+      window.removeEventListener('focus', revalidar)
+      document.removeEventListener('visibilitychange', revalidar)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
   // Contas do Financeiro Selecionado
   const contasDoFin = useMemo(() => {
     if (!selectedFinId) return []
