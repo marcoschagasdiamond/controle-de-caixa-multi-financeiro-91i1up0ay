@@ -16,6 +16,16 @@ import { CalendarClock, TrendingDown } from 'lucide-react'
 import { projetarSaldo30Dias, ocorrenciasRecorrentes } from '@/lib/projecao'
 import { JANELA_ALERTA_DIAS, projetarSaldosPorConta } from '@/lib/alertasSaldo'
 import { avisoEncerramento } from '@/lib/recorrentes'
+import {
+  periodoDoMes,
+  diaAnterior,
+  mesesDoPeriodo,
+  recortarPeriodo,
+  somarRealizados,
+} from '@/lib/periodoPainel'
+import type { PeriodoISO } from '@/lib/periodoPainel'
+import { FiltrosPeriodoPainel } from '@/components/FiltrosPeriodoPainel'
+import { ComparacaoValor } from '@/components/ComparacaoPainel'
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
@@ -96,6 +106,9 @@ export default function Index() {
   const mesAtualNum = hojeData.getMonth() + 1
   const [mesSel, setMesSel] = useState(mesAtualNum)
   const [anoSel, setAnoSel] = useState(anoAtual)
+  // Filtros do Painel: período customizado (null = usa o mês/ano do seletor) e mês de comparação
+  const [periodoCustom, setPeriodoCustom] = useState<PeriodoISO | null>(null)
+  const [compararMes, setCompararMes] = useState<string | null>(null)
   // Anos do seletor: base de 5 anos atrás a 5 anos à frente do ano atual,
   // estendida conforme os dados — anos com lançamentos (inclusive previstos
   // futuros, contratos/parcelamentos) e recorrentes com parcelas à frente.
@@ -244,6 +257,25 @@ export default function Index() {
   const mesAnoAtual = `${anoAtual}-${String(mesAtualNum).padStart(2, '0')}`
   const nomeMesSelecionado = `${MESES_PT[mesSel - 1]}/${anoSel}`
 
+  // PERÍODO ATIVO: o período customizado (filtro do topo) ou o mês escolhido no seletor.
+  // Com período customizado, o seletor de Mês/Ano fica desabilitado.
+  const customAtivo = periodoCustom !== null
+  const periodoAtivo = useMemo<PeriodoISO>(
+    () => periodoCustom ?? periodoDoMes(mesAnoSelecionado),
+    [periodoCustom, mesAnoSelecionado],
+  )
+  const rotuloPeriodo = customAtivo ? 'período' : nomeMesSelecionado
+  // Mês escolhido para comparação (YYYY-MM), opcional
+  const periodoComparacao = useMemo<PeriodoISO | null>(
+    () => (compararMes ? periodoDoMes(compararMes) : null),
+    [compararMes],
+  )
+  const nomeMesComparado = useMemo(() => {
+    if (!compararMes) return ''
+    const [a, m] = compararMes.split('-').map(Number)
+    return a === anoSel ? MESES_PT[m - 1] : `${MESES_PT[m - 1]}/${a}`
+  }, [compararMes, anoSel])
+
   const mesAnteriorSelecionado = useMemo(() => {
     const prev = new Date(anoSel, mesSel - 2, 1)
     return `${prev.getFullYear()}-${String(prev.getMonth() + 1).padStart(2, '0')}`
@@ -264,48 +296,21 @@ export default function Index() {
     return mapa
   }, [contasFiltradas, lancamentosFiltrados, mesAnteriorSelecionado])
 
-  // 2. Entradas do mês escolhido (realizados)
-  const entradasDoMes = useMemo(() => {
-    return lancamentosFiltrados
-      .filter(
-        (l) =>
-          l.tipo === 'credito' && l.status === 'realizado' && l.data.startsWith(mesAnoSelecionado),
-      )
-      .reduce((acc, l) => acc + Number(l.valor), 0)
-  }, [lancamentosFiltrados, mesAnoSelecionado])
+  // 2 e 3. Entradas e saídas realizadas do período ativo (mês escolhido ou período customizado)
+  const fluxoPeriodo = useMemo(
+    () => somarRealizados(lancamentosFiltrados, periodoAtivo),
+    [lancamentosFiltrados, periodoAtivo],
+  )
+  const entradasDoMes = fluxoPeriodo.entradas
+  const saidasDoMes = fluxoPeriodo.saidas
 
-  // 3. Saídas do mês escolhido (realizados)
-  const saidasDoMes = useMemo(() => {
-    return lancamentosFiltrados
-      .filter(
-        (l) =>
-          l.tipo === 'debito' && l.status === 'realizado' && l.data.startsWith(mesAnoSelecionado),
-      )
-      .reduce((acc, l) => acc + Number(l.valor), 0)
-  }, [lancamentosFiltrados, mesAnoSelecionado])
-
-  // Mês anterior ao escolhido (YYYY-MM), base dos deltas
-  const entradasMesAnterior = useMemo(() => {
-    return lancamentosFiltrados
-      .filter(
-        (l) =>
-          l.tipo === 'credito' &&
-          l.status === 'realizado' &&
-          l.data.startsWith(mesAnteriorSelecionado),
-      )
-      .reduce((acc, l) => acc + Number(l.valor), 0)
-  }, [lancamentosFiltrados, mesAnteriorSelecionado])
-
-  const saidasMesAnterior = useMemo(() => {
-    return lancamentosFiltrados
-      .filter(
-        (l) =>
-          l.tipo === 'debito' &&
-          l.status === 'realizado' &&
-          l.data.startsWith(mesAnteriorSelecionado),
-      )
-      .reduce((acc, l) => acc + Number(l.valor), 0)
-  }, [lancamentosFiltrados, mesAnteriorSelecionado])
+  // Mês anterior ao escolhido (YYYY-MM), base dos deltas (só sem período customizado)
+  const fluxoMesAnterior = useMemo(
+    () => somarRealizados(lancamentosFiltrados, periodoDoMes(mesAnteriorSelecionado)),
+    [lancamentosFiltrados, mesAnteriorSelecionado],
+  )
+  const entradasMesAnterior = fluxoMesAnterior.entradas
+  const saidasMesAnterior = fluxoMesAnterior.saidas
 
   // Delta percentual vs mês anterior (null quando não há base comparável)
   const deltaPct = (atual: number, anterior: number): number | null => {
@@ -321,15 +326,17 @@ export default function Index() {
   // 6. TENDÊNCIA DO SALDO vs. MÊS ANTERIOR: saldo acumulado ao fim do mês
   // escolhido menos o acumulado ao fim do mês anterior (mesma fórmula do
   // gráfico de evolução: saldo inicial das contas + realizados acumulados).
-  const saldoAcumuladoAte = (mesAno: string): number => {
+  // Saldo acumulado (saldo inicial das contas + realizados) até uma data ISO inclusive
+  const saldoAteData = (dataLimite: string): number => {
     let base = contasFiltradas.reduce((acc, c) => acc + Number(c.saldo_inicial), 0)
     for (const l of lancamentosFiltrados) {
       if (l.status !== 'realizado') continue
-      if (l.data > `${mesAno}-31`) continue
+      if (l.data > dataLimite) continue
       base += l.tipo === 'credito' ? Number(l.valor) : -Number(l.valor)
     }
     return base
   }
+  const saldoAcumuladoAte = (mesAno: string): number => saldoAteData(`${mesAno}-31`)
   const saldoFimMesSelecionado = useMemo(
     () => saldoAcumuladoAte(mesAnoSelecionado),
     [contasFiltradas, lancamentosFiltrados, mesAnoSelecionado],
@@ -344,6 +351,19 @@ export default function Index() {
     return a === anoSel ? MESES_PT[m - 1] : `${MESES_PT[m - 1]}/${a}`
   }, [mesAnteriorSelecionado, anoSel])
 
+  // SALDO DOS CARDS COM PERÍODO: fim do período ativo (customizado) ou fim do mês escolhido.
+  // Sem período customizado, o card de saldo continua mostrando o saldo total (como antes).
+  const saldoReferencia = customAtivo ? saldoAteData(periodoAtivo.fim) : saldoFimMesSelecionado
+  const saldoReferenciaAnterior = customAtivo
+    ? saldoAteData(diaAnterior(periodoAtivo.ini))
+    : saldoFimMesAnterior
+  const saldoCard = customAtivo ? saldoReferencia : saldoTotal
+  // Comparação com o mês escolhido (opcional)
+  const saldoComparado = periodoComparacao ? saldoAteData(periodoComparacao.fim) : null
+  const fluxoComparado = periodoComparacao
+    ? somarRealizados(lancamentosFiltrados, periodoComparacao)
+    : null
+
   // 5. Pendentes de Conciliação
   const pendentesConciliacaoCount = useMemo(() => {
     return extratoFiltrado.filter(
@@ -351,59 +371,54 @@ export default function Index() {
     ).length
   }, [extratoFiltrado])
 
-  // GRÁFICO DE BARRAS: Entradas vs Saídas dos últimos 6 meses (contexto).
-  // A janela termina no mês atual; se o mês escolhido é anterior à janela,
-  // ela desliza para terminá-lo, garantindo que o mês escolhido apareça.
+  // GRÁFICO DE BARRAS: Entradas vs Saídas. Sem período customizado: 6 meses (contexto),
+  // terminando no mês atual — se o mês escolhido é anterior à janela, ela desliza para
+  // terminá-lo. Com período customizado: um bloco por mês que o período toca, recortado ao período.
   const dadosGrafico6Meses = useMemo(() => {
-    const meses: Array<{
-      mesAno: string
-      label: string
-      entradas: number
-      saidas: number
-      selecionado: boolean
-    }> = []
+    const blocos: Array<{ mesAno: string; ini: string; fim: string; selecionado: boolean }> = []
 
-    const inicioPadrao = new Date(anoAtual, mesAtualNum - 6, 1)
-    const inicioPadraoStr = `${inicioPadrao.getFullYear()}-${String(inicioPadrao.getMonth() + 1).padStart(2, '0')}`
-    const fimJanela = mesAnoSelecionado < inicioPadraoStr ? mesAnoSelecionado : mesAnoAtual
-    const [fimAno, fimMes] = fimJanela.split('-').map(Number)
+    if (customAtivo) {
+      for (const mesAno of mesesDoPeriodo(periodoAtivo)) {
+        const rec = recortarPeriodo(periodoDoMes(mesAno), periodoAtivo)
+        blocos.push({ mesAno, ini: rec.ini, fim: rec.fim, selecionado: false })
+      }
+    } else {
+      const inicioPadrao = new Date(anoAtual, mesAtualNum - 6, 1)
+      const inicioPadraoStr = `${inicioPadrao.getFullYear()}-${String(inicioPadrao.getMonth() + 1).padStart(2, '0')}`
+      const fimJanela = mesAnoSelecionado < inicioPadraoStr ? mesAnoSelecionado : mesAnoAtual
+      const [fimAno, fimMes] = fimJanela.split('-').map(Number)
 
-    for (let i = 5; i >= 0; i--) {
-      const d = new Date(fimAno, fimMes - 1 - i, 1)
-      const ano = d.getFullYear()
-      const mes = String(d.getMonth() + 1).padStart(2, '0')
-      const mesAno = `${ano}-${mes}`
-      const nomeMes = d.toLocaleDateString('pt-BR', { month: 'short' })
-      const label = `${nomeMes.replace('.', '')}/${ano.toString().slice(2)}`
-
-      const ent = lancamentosFiltrados
-        .filter(
-          (l) => l.tipo === 'credito' && l.status === 'realizado' && l.data.startsWith(mesAno),
-        )
-        .reduce((acc, l) => acc + Number(l.valor), 0)
-
-      const sai = lancamentosFiltrados
-        .filter((l) => l.tipo === 'debito' && l.status === 'realizado' && l.data.startsWith(mesAno))
-        .reduce((acc, l) => acc + Number(l.valor), 0)
-
-      meses.push({
-        mesAno,
-        label,
-        entradas: ent,
-        saidas: sai,
-        selecionado: mesAno === mesAnoSelecionado,
-      })
+      for (let i = 5; i >= 0; i--) {
+        const d = new Date(fimAno, fimMes - 1 - i, 1)
+        const mesAno = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`
+        const p = periodoDoMes(mesAno)
+        blocos.push({ mesAno, ini: p.ini, fim: p.fim, selecionado: mesAno === mesAnoSelecionado })
+      }
     }
 
-    return meses
-  }, [lancamentosFiltrados, mesAnoSelecionado, mesAnoAtual, anoAtual, mesAtualNum])
+    return blocos.map((b) => {
+      const [ano, mes] = b.mesAno.split('-').map(Number)
+      const nomeMes = new Date(ano, mes - 1, 1).toLocaleDateString('pt-BR', { month: 'short' })
+      const label = `${nomeMes.replace('.', '')}/${String(ano).slice(2)}`
+      const fluxo = somarRealizados(lancamentosFiltrados, { ini: b.ini, fim: b.fim })
+      return { ...b, label, entradas: fluxo.entradas, saidas: fluxo.saidas }
+    })
+  }, [
+    lancamentosFiltrados,
+    customAtivo,
+    periodoAtivo,
+    mesAnoSelecionado,
+    mesAnoAtual,
+    anoAtual,
+    mesAtualNum,
+  ])
 
-  // EVOLUÇÃO DO SALDO: saldo acumulado ao fim de cada um dos últimos 6 meses
-  // (saldo inicial das contas + todos os lançamentos realizados até o fim do mês)
+  // EVOLUÇÃO DO SALDO: saldo acumulado ao fim de cada bloco do gráfico
+  // (saldo inicial das contas + realizados anteriores ao primeiro bloco + fluxo de cada bloco)
   const evolucaoSaldo = useMemo(() => {
     if (dadosGrafico6Meses.length === 0) return []
-    const inicioJanela = `${dadosGrafico6Meses[0].mesAno}-01`
-    // base: saldo inicial das contas + lançamentos realizados ANTES da janela de 6 meses
+    const inicioJanela = dadosGrafico6Meses[0].ini
+    // base: saldo inicial das contas + lançamentos realizados ANTES da janela
     let saldoAcumulado = contasFiltradas.reduce((acc, c) => acc + Number(c.saldo_inicial), 0)
     for (const l of lancamentosFiltrados) {
       if (l.status === 'realizado' && l.data < inicioJanela) {
@@ -411,12 +426,7 @@ export default function Index() {
       }
     }
     return dadosGrafico6Meses.map((m) => {
-      for (const l of lancamentosFiltrados) {
-        if (l.status === 'realizado' && l.data.startsWith(m.mesAno)) {
-          if (l.tipo === 'credito') saldoAcumulado += Number(l.valor)
-          else saldoAcumulado -= Number(l.valor)
-        }
-      }
+      saldoAcumulado += m.entradas - m.saidas
       return { label: m.label, saldo: saldoAcumulado, selecionado: m.selecionado }
     })
   }, [dadosGrafico6Meses, contasFiltradas, lancamentosFiltrados])
@@ -424,12 +434,14 @@ export default function Index() {
   // DESTAQUES: os 3 lançamentos do mês escolhido que mais impactaram o resultado
   const destaquesDoMes = useMemo(() => {
     const doMes = lancamentosFiltrados
-      .filter((l) => l.status === 'realizado' && l.data.startsWith(mesAnoSelecionado))
+      .filter(
+        (l) => l.status === 'realizado' && l.data >= periodoAtivo.ini && l.data <= periodoAtivo.fim,
+      )
       .map((l) => ({ ...l, impacto: l.tipo === 'credito' ? Number(l.valor) : -Number(l.valor) }))
       .sort((a, b) => Math.abs(b.impacto) - Math.abs(a.impacto))
       .slice(0, 3)
     return doMes
-  }, [lancamentosFiltrados, mesAnoSelecionado])
+  }, [lancamentosFiltrados, periodoAtivo])
 
   // PRÓXIMOS VENCIMENTOS (Lançamentos previstos + ocorrências de recorrentes)
   const proximosVencimentosCalc = useMemo(() => {
@@ -476,10 +488,11 @@ export default function Index() {
             : `Faltam ${aviso!.parcelasRestantes} parcelas — ${r.tipo === 'credito' ? 'o recebimento' : 'o pagamento'} encerra em ${aviso!.mesEncerramento}`,
       }))
     const itens = [...previstos, ...recorrentesOcorrencias]
+      .filter((o) => !customAtivo || (o.data >= periodoAtivo.ini && o.data <= periodoAtivo.fim))
       .sort((a, b) => a.data.localeCompare(b.data))
       .slice(0, 5)
     return { itens, avisos }
-  }, [lancamentosFiltrados, recorrentesFiltrados])
+  }, [lancamentosFiltrados, recorrentesFiltrados, customAtivo, periodoAtivo])
 
   const proximosVencimentos = proximosVencimentosCalc.itens
   const avisosEncerramento = proximosVencimentosCalc.avisos
@@ -499,8 +512,11 @@ export default function Index() {
 
   // ÚLTIMOS LANÇAMENTOS
   const ultimosLancamentos = useMemo(() => {
-    return lancamentosFiltrados.slice(0, 5)
-  }, [lancamentosFiltrados])
+    const base = customAtivo
+      ? lancamentosFiltrados.filter((l) => l.data >= periodoAtivo.ini && l.data <= periodoAtivo.fim)
+      : lancamentosFiltrados
+    return base.slice(0, 5)
+  }, [lancamentosFiltrados, customAtivo, periodoAtivo])
 
   // RECEBÍVEIS SEM DATA: pendentes do financeiro/seleção atual (fora da projeção)
   const recebiveisPendentes = useMemo(() => {
@@ -595,6 +611,7 @@ export default function Index() {
               <select
                 id="sel-mes-painel"
                 value={mesSel}
+                disabled={periodoCustom !== null}
                 onChange={(e) => setMesSel(Number(e.target.value))}
                 className="h-9 px-2 rounded-md bg-[#141A22] border border-[#232B36] text-white text-xs font-semibold"
               >
@@ -617,6 +634,7 @@ export default function Index() {
               <select
                 id="sel-ano-painel"
                 value={anoSel}
+                disabled={periodoCustom !== null}
                 onChange={(e) => setAnoSel(Number(e.target.value))}
                 className="h-9 px-2 rounded-md bg-[#141A22] border border-[#232B36] text-white text-xs font-semibold"
               >
@@ -677,6 +695,14 @@ export default function Index() {
         </div>
       </div>
 
+      {/* FILTROS DO PAINEL: período customizado e comparação com outro mês */}
+      <FiltrosPeriodoPainel
+        periodoCustom={periodoCustom}
+        onPeriodoCustom={setPeriodoCustom}
+        compararMes={compararMes}
+        onCompararMes={setCompararMes}
+      />
+
       {/* ALERTA DE SALDO BAIXO: contas com limite configurado que cruzam o limite
           (ou zero) na janela de 7 dias, incluindo fixas e recorrentes futuras.
           Deriva dos mesmos estados da revalidação periódica — sem carga paralela. */}
@@ -694,24 +720,34 @@ export default function Index() {
         {/* Card 1: Saldo Total */}
         <Card
           className={`bg-[#141A22] p-4 text-white shadow-lg border ${
-            saldoTotal < 0 ? 'border-[#FF5C5C]/50' : 'border-[#00D68F]/40'
+            saldoCard < 0 ? 'border-[#FF5C5C]/50' : 'border-[#00D68F]/40'
           }`}
         >
           <div className="flex items-center justify-between">
             <span className="text-xs text-gray-400 font-semibold uppercase">Saldo em Caixa</span>
             <DollarSign
-              className={`w-4 h-4 ${saldoTotal < 0 ? 'text-[#FF5C5C]' : 'text-[#00D68F]'}`}
+              className={`w-4 h-4 ${saldoCard < 0 ? 'text-[#FF5C5C]' : 'text-[#00D68F]'}`}
             />
           </div>
           <ValorMetrica
-            texto={formatCurrency(saldoTotal)}
-            className={saldoTotal < 0 ? 'text-[#FF5C5C]' : 'text-[#00D68F]'}
+            texto={formatCurrency(saldoCard)}
+            className={saldoCard < 0 ? 'text-[#FF5C5C]' : 'text-[#00D68F]'}
           />
           <TendenciaSaldo
-            saldoAtual={saldoFimMesSelecionado}
-            saldoMesAnterior={saldoFimMesAnterior}
-            nomeMesAnterior={nomeMesAnteriorCurto}
+            saldoAtual={saldoReferencia}
+            saldoMesAnterior={saldoReferenciaAnterior}
+            nomeMesAnterior={
+              customAtivo ? `antes de ${formatDateBR(periodoAtivo.ini)}` : nomeMesAnteriorCurto
+            }
           />
+          {saldoComparado !== null && (
+            <ComparacaoValor
+              delta={saldoReferencia - saldoComparado}
+              rotulo={nomeMesComparado}
+              corBoa="text-[#00D68F]"
+              corRuim="text-[#FF5C5C]"
+            />
+          )}
           <p className="text-[10px] text-gray-500 mt-1">Disponível em contas bancárias</p>
         </Card>
 
@@ -736,35 +772,56 @@ export default function Index() {
         <Card className="bg-[#141A22] border-[#232B36] p-4 text-white shadow-lg">
           <div className="flex items-center justify-between">
             <span className="text-xs text-gray-400 font-semibold uppercase">
-              Entradas · {nomeMesSelecionado}
+              Entradas · {rotuloPeriodo}
             </span>
             <ArrowUpRight className="w-4 h-4 text-[#00D68F]" />
           </div>
           <ValorMetrica texto={`+ ${formatCurrency(entradasDoMes)}`} className="text-[#00D68F]" />
-          <DeltaPct
-            delta={deltaEntradas}
-            label="vs. mês anterior"
-            corBoa="text-[#00D68F]"
-            corRuim="text-[#FF5C5C]"
-          />
+          {!customAtivo && (
+            <DeltaPct
+              delta={deltaEntradas}
+              label="vs. mês anterior"
+              corBoa="text-[#00D68F]"
+              corRuim="text-[#FF5C5C]"
+            />
+          )}
+          {fluxoComparado && (
+            <ComparacaoValor
+              delta={entradasDoMes - fluxoComparado.entradas}
+              rotulo={nomeMesComparado}
+              corBoa="text-[#00D68F]"
+              corRuim="text-[#FF5C5C]"
+            />
+          )}
         </Card>
 
         {/* Card 3: Saídas do Mês */}
         <Card className="bg-[#141A22] border-[#232B36] p-4 text-white shadow-lg">
           <div className="flex items-center justify-between">
             <span className="text-xs text-gray-400 font-semibold uppercase">
-              Saídas · {nomeMesSelecionado}
+              Saídas · {rotuloPeriodo}
             </span>
             <ArrowDownRight className="w-4 h-4 text-[#FF5C5C]" />
           </div>
           <ValorMetrica texto={`- ${formatCurrency(saidasDoMes)}`} className="text-[#FF5C5C]" />
-          <DeltaPct
-            delta={deltaSaidas}
-            label="vs. mês anterior"
-            corBoa="text-[#00D68F]"
-            corRuim="text-[#FF5C5C]"
-            inverteCor
-          />
+          {!customAtivo && (
+            <DeltaPct
+              delta={deltaSaidas}
+              label="vs. mês anterior"
+              corBoa="text-[#00D68F]"
+              corRuim="text-[#FF5C5C]"
+              inverteCor
+            />
+          )}
+          {fluxoComparado && (
+            <ComparacaoValor
+              delta={saidasDoMes - fluxoComparado.saidas}
+              rotulo={nomeMesComparado}
+              corBoa="text-[#00D68F]"
+              corRuim="text-[#FF5C5C]"
+              inverteCor
+            />
+          )}
         </Card>
 
         {/* Card 4: Resultado */}
@@ -777,9 +834,15 @@ export default function Index() {
             texto={`${resultadoDoMes >= 0 ? '+' : ''}${formatCurrency(resultadoDoMes)}`}
             className={resultadoDoMes >= 0 ? 'text-[#00D68F]' : 'text-[#FF5C5C]'}
           />
-          <p className="text-[10px] text-gray-500 mt-1">
-            Entradas - Saídas de {nomeMesSelecionado}
-          </p>
+          <p className="text-[10px] text-gray-500 mt-1">Entradas - Saídas de {rotuloPeriodo}</p>
+          {fluxoComparado && (
+            <ComparacaoValor
+              delta={resultadoDoMes - (fluxoComparado.entradas - fluxoComparado.saidas)}
+              rotulo={nomeMesComparado}
+              corBoa="text-[#00D68F]"
+              corRuim="text-[#FF5C5C]"
+            />
+          )}
         </Card>
 
         {/* Card 5: Pendentes de Conciliação */}
@@ -919,7 +982,9 @@ export default function Index() {
         <CardHeader className="p-0 pb-4 flex flex-row items-center justify-between">
           <CardTitle className="text-base font-bold text-white flex items-center gap-2">
             <TrendingUp className="w-5 h-5 text-[#00D68F]" />
-            Evolução de Entradas vs Saídas (Últimos 6 Meses)
+            {customAtivo
+              ? 'Evolução de Entradas vs Saídas (Período)'
+              : 'Evolução de Entradas vs Saídas (Últimos 6 Meses)'}
           </CardTitle>
           <span className="text-xs text-gray-400 font-mono">
             Valores Realizados
@@ -980,7 +1045,7 @@ export default function Index() {
         <CardHeader className="pb-3 border-b border-[#232B36] flex flex-row items-center justify-between">
           <CardTitle className="text-base font-bold text-white flex items-center gap-2">
             <LineChart className="w-4 h-4 text-[#00D68F]" />
-            Evolução do Saldo (Últimos 6 Meses)
+            {customAtivo ? 'Evolução do Saldo (Período)' : 'Evolução do Saldo (Últimos 6 Meses)'}
           </CardTitle>
           <span className="text-xs text-gray-400 font-mono">
             Saldo acumulado ao fim de cada mês
@@ -1063,7 +1128,7 @@ export default function Index() {
         <CardHeader className="pb-3 border-b border-[#232B36] flex flex-row items-center justify-between">
           <CardTitle className="text-base font-bold text-white flex items-center gap-2">
             <Sparkles className="w-4 h-4 text-[#00D68F]" />
-            Maiores Impactos · {nomeMesSelecionado}
+            Maiores Impactos · {rotuloPeriodo}
           </CardTitle>
           <span className="text-xs text-gray-400 font-mono">
             Top {destaquesDoMes.length || 3} lançamentos
@@ -1072,7 +1137,8 @@ export default function Index() {
         <CardContent className="p-0">
           {destaquesDoMes.length === 0 ? (
             <div className="p-8 text-center text-xs text-gray-500">
-              Nenhum lançamento realizado em {nomeMesSelecionado} ainda.
+              Nenhum lançamento realizado {customAtivo ? 'no período' : `em ${nomeMesSelecionado}`}{' '}
+              ainda.
             </div>
           ) : (
             <div className="divide-y divide-[#232B36]">
@@ -1144,7 +1210,9 @@ export default function Index() {
             )}
             {proximosVencimentos.length === 0 ? (
               <div className="p-8 text-center text-xs text-gray-500">
-                Nenhum vencimento previsto para os próximos dias.
+                {customAtivo
+                  ? 'Nenhum vencimento previsto no período.'
+                  : 'Nenhum vencimento previsto para os próximos dias.'}
               </div>
             ) : (
               <div className="divide-y divide-[#232B36]">
