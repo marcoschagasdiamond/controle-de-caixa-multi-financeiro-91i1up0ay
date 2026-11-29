@@ -59,7 +59,15 @@ import {
   Coins,
   ReceiptText,
   MousePointerClick,
+  Copy,
+  Link2,
 } from 'lucide-react'
+import {
+  agruparLancamentosPorDia,
+  rotuloDia,
+  type GrupoDiaLancamentos,
+} from '@/components/agrupamentoLancamentos'
+import { ValorMetrica } from '@/components/ValorMetrica'
 import {
   Accordion,
   AccordionContent,
@@ -930,6 +938,41 @@ export default function LancamentosPage() {
     }
   }
 
+  // Copiar um lançamento para o formulário (Ação rápida "duplicar"): preenche o
+  // form em modo de CRIAÇÃO, sem tocar no registro original. A segregação segue a
+  // do form: o financeiro selecionável passa a ser o do lançamento copiado.
+  const duplicarParaFormulario = useCallback((l: Lancamento) => {
+    setEditandoId(null)
+    setEditandoRecorrenteId(null)
+    setSelectedFinId(l.financeiro_id)
+    setTipoLancamento(l.tipo)
+    setDescricao(l.descricao)
+    setValor(numeroParaMoedaInput(l.valor))
+    setDataLancamento(getTodayISODate())
+    setDataVencimento(l.data_vencimento || '')
+    setStatusLancamento(l.status)
+    setContraparte(l.contraparte || '')
+    setDocumento(l.documento || '')
+    setObservacao(l.observacao || '')
+    setSelectedContaId(l.conta_id || '')
+    setSelectedPlanoId(l.plano_conta_id)
+    setTipoRecorrencia('nenhuma')
+    setTotalParcelas('')
+    setFormTitle(`Duplicando: ${l.descricao || 'lançamento'}`)
+    setFormError(null)
+    setErroContraparte(null)
+    toast({
+      title: 'Lançamento copiado para o formulário',
+      description: 'Revise os dados e salve para criar uma cópia.',
+      duration: 3000,
+    })
+    const reduzirMovimento = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    formularioRef.current?.scrollIntoView({
+      behavior: reduzirMovimento ? 'auto' : 'smooth',
+      block: 'start',
+    })
+  }, [])
+
   // Filtragem local para exibição rápida
   const lancamentosFiltrados = useMemo(() => {
     return lancamentos.filter((l) => {
@@ -986,6 +1029,21 @@ export default function LancamentosPage() {
       saldoAtual: saldoInicialTotal + creditos - debitos,
     }
   }, [lancamentosFiltrados, saldoInicialTotal])
+
+  // GRUPOS POR DIA (com subtotais de entradas/saídas realizadas do dia) + contagem
+  // de conciliados por dia para o selo do cabeçalho do grupo.
+  const gruposPorDia = useMemo(
+    () => agruparLancamentosPorDia(lancamentosFiltrados),
+    [lancamentosFiltrados],
+  )
+
+  const conciliadosPorDia = useMemo(() => {
+    const mapa: Record<string, number> = {}
+    for (const g of gruposPorDia) {
+      mapa[g.chave] = g.itens.filter((l) => l.conciliado).length
+    }
+    return mapa
+  }, [gruposPorDia])
 
   // Exporta exatamente a listagem filtrada atual em CSV (formato BR)
   const handleExportarCSV = () => {
@@ -2317,9 +2375,8 @@ export default function LancamentosPage() {
             <table className="w-full text-left text-sm text-gray-300">
               <thead className="bg-[#0B0F14] border-b border-[#2A3441] text-xs text-gray-400 uppercase tracking-wider font-semibold">
                 <tr>
-                  <th className="py-3 px-4">Data</th>
-                  <th className="py-3 px-4">Financeiro</th>
                   <th className="py-3 px-4">Descrição</th>
+                  <th className="py-3 px-4">Financeiro</th>
                   <th className="py-3 px-4">Categoria / Conta</th>
                   <th className="py-3 px-4 text-center">Status</th>
                   <th className="py-3 px-4 text-right">
@@ -2352,9 +2409,6 @@ export default function LancamentosPage() {
                         </div>
                         <div className="text-[11px] text-gray-500 italic">Conta {c.conta}</div>
                       </td>
-                      <td className="py-3 px-4 text-xs text-gray-500 italic">
-                        Saldo de abertura da conta
-                      </td>
                       <td className="py-3 px-4 text-center">
                         <span className="inline-flex items-center text-[10px] italic uppercase tracking-wide text-gray-500 border border-[#232B36] px-2 py-0.5 rounded-full bg-[#0B0F14]">
                           Abertura
@@ -2367,243 +2421,371 @@ export default function LancamentosPage() {
                     </tr>
                   )
                 })}
-                {lancamentosFiltrados.length === 0 ? (
+                {gruposPorDia.length === 0 ? (
                   <tr>
-                    <td colSpan={7} className="py-12 text-center text-gray-500 text-sm">
+                    <td colSpan={6} className="py-12 text-center text-gray-500 text-sm">
                       Nenhum lançamento encontrado para os filtros selecionados.
                     </td>
                   </tr>
                 ) : (
-                  lancamentosFiltrados.map((item) => {
-                    const fin = financeiros.find((f) => f.id === item.financeiro_id)
-                    const conta = contas.find((c) => c.id === item.conta_id)
-                    const plano = planos.find((p) => p.id === item.plano_conta_id)
-                    const isCredito = item.tipo === 'credito'
-
+                  gruposPorDia.map((grupo) => {
+                    const qtdConciliados = conciliadosPorDia[grupo.chave] || 0
                     return (
-                      <tr
-                        key={item.id}
-                        className="bg-[#141A22] border border-[#2A3441] hover:bg-[#1A222D]/60 hover:border-[#3A4556] transition-colors"
-                      >
-                        <td className="py-3 px-4 whitespace-nowrap font-mono text-xs text-gray-400">
-                          {podeEditarInline(item) ? (
-                            <CelulaEditavelLancamento
-                              rotuloLancamento={item.descricao || item.data}
-                              campo="data"
-                              nomeCampo="data"
-                              valorExibido={formatDateBR(item.data)}
-                              valorBruto={item.data}
-                              tipo="data"
-                              onSalvar={(v) => salvarCampoInline(item.id, 'data', v)}
-                            />
-                          ) : (
-                            formatDateBR(item.data)
-                          )}
-                        </td>
-                        <td className="py-3 px-4 whitespace-nowrap">
-                          {fin ? (
-                            <Badge
-                              variant="outline"
-                              className="text-[10px] font-semibold border"
-                              style={{
-                                borderColor: `${fin.cor}66`,
-                                color: fin.cor,
-                                backgroundColor: `${fin.cor}15`,
-                              }}
-                            >
-                              {fin.nome} ({fin.tipo})
-                            </Badge>
-                          ) : (
-                            <span className="text-xs text-gray-500">-</span>
-                          )}
-                        </td>
-                        <td className="py-3 px-4">
-                          <div className="font-medium text-white">
-                            {podeEditarInline(item) ? (
-                              <CelulaEditavelLancamento
-                                rotuloLancamento={item.descricao || item.data}
-                                campo="descricao"
-                                nomeCampo="descrição"
-                                valorExibido={
-                                  <TextoComDestaque texto={item.descricao} busca={filtroBusca} />
-                                }
-                                valorBruto={item.descricao}
-                                tipo="texto"
-                                onSalvar={(v) => salvarCampoInline(item.id, 'descricao', v)}
-                              />
-                            ) : (
-                              <TextoComDestaque texto={item.descricao} busca={filtroBusca} />
-                            )}
-                          </div>
-                          {item.contraparte && (
-                            <div className="text-[11px] text-gray-400">
-                              Favorecido:{' '}
-                              <TextoComDestaque texto={item.contraparte} busca={filtroBusca} />
-                            </div>
-                          )}
-                          {item.documento && (
-                            <div className="text-[11px] text-gray-500 font-mono">
-                              Doc: <TextoComDestaque texto={item.documento} busca={filtroBusca} />
-                            </div>
-                          )}
-                          {item.data_vencimento && (
-                            <div className="text-[11px] text-amber-400/80">
-                              {podeEditarInline(item) ? (
-                                <CelulaEditavelLancamento
-                                  rotuloLancamento={item.descricao || item.data}
-                                  campo="data_vencimento"
-                                  nomeCampo="vencimento"
-                                  valorExibido={`Vence: ${formatDateBR(item.data_vencimento)}`}
-                                  valorBruto={item.data_vencimento}
-                                  tipo="data"
-                                  onSalvar={(v) => salvarCampoInline(item.id, 'data_vencimento', v)}
+                      <Fragment key={`dia-${grupo.chave}`}>
+                        {/* CABEÇALHO DO DIA: data + subtotal de entradas/saídas realizadas */}
+                        <tr className="bg-[#0B0F14] border-y border-[#2A3441]">
+                          <td colSpan={6} className="py-2 px-4">
+                            <div className="flex items-center gap-3 flex-wrap min-w-0">
+                              <div className="flex items-center gap-2">
+                                <CalendarCheck
+                                  className="w-3.5 h-3.5 text-[#00D68F] shrink-0"
+                                  aria-hidden="true"
                                 />
-                              ) : (
-                                `Vence: ${formatDateBR(item.data_vencimento)}`
-                              )}
-                            </div>
-                          )}
-                          {item.observacao && (
-                            <div className="text-[11px] text-gray-500">
-                              {podeEditarInline(item) ? (
-                                <CelulaEditavelLancamento
-                                  rotuloLancamento={item.descricao || item.data}
-                                  campo="observacao"
-                                  nomeCampo="observação"
-                                  valorExibido={
-                                    <>
-                                      Obs:{' '}
-                                      <TextoComDestaque
-                                        texto={item.observacao || ''}
-                                        busca={filtroBusca}
-                                      />
-                                    </>
-                                  }
-                                  valorBruto={item.observacao}
-                                  tipo="texto"
-                                  onSalvar={(v) => salvarCampoInline(item.id, 'observacao', v)}
-                                />
-                              ) : (
-                                <>
-                                  Obs:{' '}
-                                  <TextoComDestaque
-                                    texto={item.observacao || ''}
-                                    busca={filtroBusca}
+                                <span className="text-xs font-bold text-white whitespace-nowrap">
+                                  {rotuloDia(grupo.chave)}
+                                </span>
+                                <span className="text-[11px] text-gray-500">
+                                  {grupo.itens.length}{' '}
+                                  {grupo.itens.length === 1 ? 'lançamento' : 'lançamentos'}
+                                  {qtdConciliados > 0 ? ` · ${qtdConciliados} conciliado(s)` : ''}
+                                </span>
+                              </div>
+                              <div className="flex items-center gap-3 ml-auto flex-wrap text-[11px] whitespace-nowrap">
+                                <span className="inline-flex items-center gap-1.5 text-gray-500">
+                                  <TrendingUp
+                                    className="w-3 h-3 text-[#00D68F]"
+                                    aria-hidden="true"
                                   />
-                                </>
-                              )}
+                                  Entradas
+                                  <span className="font-mono font-bold text-[#00D68F]">
+                                    + {formatCurrency(grupo.entradas)}
+                                  </span>
+                                </span>
+                                <span className="inline-flex items-center gap-1.5 text-gray-500">
+                                  <TrendingDown
+                                    className="w-3 h-3 text-[#FF5C5C]"
+                                    aria-hidden="true"
+                                  />
+                                  Saídas
+                                  <span className="font-mono font-bold text-[#FF5C5C]">
+                                    − {formatCurrency(grupo.saidas)}
+                                  </span>
+                                </span>
+                                <span className="text-gray-500">
+                                  Dia{' '}
+                                  <span
+                                    className={
+                                      grupo.entradas - grupo.saidas < 0
+                                        ? 'text-[#FF5C5C] font-bold'
+                                        : 'text-[#00D68F] font-bold'
+                                    }
+                                  >
+                                    {grupo.entradas - grupo.saidas >= 0 ? '+' : '−'}{' '}
+                                    {formatCurrency(Math.abs(grupo.entradas - grupo.saidas))}
+                                  </span>
+                                </span>
+                              </div>
                             </div>
-                          )}
-                        </td>
-                        <td className="py-3 px-4 text-xs">
-                          <div className="text-gray-300">
-                            {plano ? `${plano.codigo} - ${plano.descricao}` : 'Sem plano'}
-                          </div>
-                          <div className="text-[11px] text-gray-500">
-                            {conta ? `${conta.banco} (${conta.conta})` : 'Sem conta'}
-                          </div>
-                        </td>
-                        <td className="py-3 px-4 text-center whitespace-nowrap">
-                          {podeEditarInline(item) ? (
-                            <button
-                              type="button"
-                              title="Alternar entre previsto e realizado"
-                              aria-label={`Alternar status de ${item.descricao || item.data} (atual: ${item.status})`}
-                              disabled={idSalvandoStatus === item.id}
-                              onClick={() => alternarStatus(item)}
-                              className="inline-flex items-center gap-1 text-[11px] font-bold px-2.5 py-1 rounded-full border uppercase tracking-wide cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00D68F]/60 focus-visible:ring-offset-2 focus-visible:ring-offset-[#141A22] disabled:opacity-60"
-                              style={
-                                item.status === 'realizado'
-                                  ? {
-                                      color: '#00D68F',
-                                      backgroundColor: '#00D68F26',
-                                      borderColor: '#00D68F4D',
+                          </td>
+                        </tr>
+                        {grupo.itens.map((item) => {
+                          const fin = financeiros.find((f) => f.id === item.financeiro_id)
+                          const conta = contas.find((c) => c.id === item.conta_id)
+                          const plano = planos.find((p) => p.id === item.plano_conta_id)
+                          const isCredito = item.tipo === 'credito'
+
+                          return (
+                            <tr
+                              key={item.id}
+                              className="bg-[#141A22] border-b border-[#2A3441] hover:bg-[#1A222D]/60 transition-colors"
+                            >
+                              {/* BARRA DE TIPO + descrição (data vira o cabeçalho do grupo do dia) */}
+                              <td className="py-3 pl-3 pr-4">
+                                <div className="flex items-start gap-2.5 min-w-0">
+                                  <span
+                                    aria-hidden="true"
+                                    className={cn(
+                                      'mt-0.5 h-[calc(100%-4px)] min-h-[2rem] w-1 rounded-full shrink-0',
+                                      isCredito ? 'bg-[#00D68F]' : 'bg-[#FF5C5C]',
+                                    )}
+                                  />
+                                  <div className="min-w-0">
+                                    <div className="font-medium text-white">
+                                      {podeEditarInline(item) ? (
+                                        <CelulaEditavelLancamento
+                                          rotuloLancamento={item.descricao || item.data}
+                                          campo="descricao"
+                                          nomeCampo="descrição"
+                                          valorExibido={
+                                            <TextoComDestaque
+                                              texto={item.descricao}
+                                              busca={filtroBusca}
+                                            />
+                                          }
+                                          valorBruto={item.descricao}
+                                          tipo="texto"
+                                          onSalvar={(v) =>
+                                            salvarCampoInline(item.id, 'descricao', v)
+                                          }
+                                        />
+                                      ) : (
+                                        <TextoComDestaque
+                                          texto={item.descricao}
+                                          busca={filtroBusca}
+                                        />
+                                      )}
+                                    </div>
+                                    <div className="flex items-center gap-1.5 flex-wrap mt-1 text-[11px]">
+                                      <span className="inline-flex items-center gap-1 text-gray-400 font-mono">
+                                        <CalendarDays
+                                          className="w-3 h-3 text-gray-500"
+                                          aria-hidden="true"
+                                        />
+                                        {podeEditarInline(item) ? (
+                                          <CelulaEditavelLancamento
+                                            rotuloLancamento={item.descricao || item.data}
+                                            campo="data"
+                                            nomeCampo="data"
+                                            valorExibido={formatDateBR(item.data)}
+                                            valorBruto={item.data}
+                                            tipo="data"
+                                            onSalvar={(v) => salvarCampoInline(item.id, 'data', v)}
+                                          />
+                                        ) : (
+                                          formatDateBR(item.data)
+                                        )}
+                                      </span>
+                                      {item.conciliado && (
+                                        <span
+                                          className="inline-flex items-center gap-1 rounded-full border border-[#38BDF8]/40 bg-[#38BDF8]/10 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-[#38BDF8]"
+                                          title="Conciliado com o extrato bancário"
+                                        >
+                                          <Link2 className="w-3 h-3" aria-hidden="true" />
+                                          Conciliado
+                                        </span>
+                                      )}
+                                      {item.contraparte && (
+                                        <span className="text-gray-400">
+                                          ·{' '}
+                                          <TextoComDestaque
+                                            texto={item.contraparte}
+                                            busca={filtroBusca}
+                                          />
+                                        </span>
+                                      )}
+                                      {item.documento && (
+                                        <span className="text-gray-500 font-mono">
+                                          · Doc:{' '}
+                                          <TextoComDestaque
+                                            texto={item.documento}
+                                            busca={filtroBusca}
+                                          />
+                                        </span>
+                                      )}
+                                      {item.data_vencimento && (
+                                        <span className="text-amber-400/80">
+                                          · Vence:{' '}
+                                          {podeEditarInline(item) ? (
+                                            <CelulaEditavelLancamento
+                                              rotuloLancamento={item.descricao || item.data}
+                                              campo="data_vencimento"
+                                              nomeCampo="vencimento"
+                                              valorExibido={formatDateBR(item.data_vencimento)}
+                                              valorBruto={item.data_vencimento}
+                                              tipo="data"
+                                              onSalvar={(v) =>
+                                                salvarCampoInline(item.id, 'data_vencimento', v)
+                                              }
+                                            />
+                                          ) : (
+                                            formatDateBR(item.data_vencimento)
+                                          )}
+                                        </span>
+                                      )}
+                                      {item.observacao && (
+                                        <span className="text-gray-500">
+                                          · Obs:{' '}
+                                          {podeEditarInline(item) ? (
+                                            <CelulaEditavelLancamento
+                                              rotuloLancamento={item.descricao || item.data}
+                                              campo="observacao"
+                                              nomeCampo="observação"
+                                              valorExibido={
+                                                <TextoComDestaque
+                                                  texto={item.observacao || ''}
+                                                  busca={filtroBusca}
+                                                />
+                                              }
+                                              valorBruto={item.observacao}
+                                              tipo="texto"
+                                              onSalvar={(v) =>
+                                                salvarCampoInline(item.id, 'observacao', v)
+                                              }
+                                            />
+                                          ) : (
+                                            <TextoComDestaque
+                                              texto={item.observacao || ''}
+                                              busca={filtroBusca}
+                                            />
+                                          )}
+                                        </span>
+                                      )}
+                                    </div>
+                                  </div>
+                                </div>
+                              </td>
+                              <td className="py-3 px-4 whitespace-nowrap">
+                                {fin ? (
+                                  <Badge
+                                    variant="outline"
+                                    className="text-[10px] font-semibold border"
+                                    style={{
+                                      borderColor: `${fin.cor}66`,
+                                      color: fin.cor,
+                                      backgroundColor: `${fin.cor}15`,
+                                    }}
+                                  >
+                                    {fin.nome} ({fin.tipo})
+                                  </Badge>
+                                ) : (
+                                  <span className="text-xs text-gray-500">-</span>
+                                )}
+                              </td>
+                              <td className="py-3 px-4 text-xs">
+                                <div className="text-gray-300">
+                                  {plano ? `${plano.codigo} - ${plano.descricao}` : 'Sem plano'}
+                                </div>
+                                <div className="text-[11px] text-gray-500">
+                                  {conta ? `${conta.banco} (${conta.conta})` : 'Sem conta'}
+                                </div>
+                              </td>
+                              <td className="py-3 px-4 text-center whitespace-nowrap">
+                                {podeEditarInline(item) ? (
+                                  <button
+                                    type="button"
+                                    title="Alternar entre previsto e realizado"
+                                    aria-label={`Alternar status de ${item.descricao || item.data} (atual: ${item.status})`}
+                                    disabled={idSalvandoStatus === item.id}
+                                    onClick={() => alternarStatus(item)}
+                                    className="inline-flex items-center gap-1 text-[11px] font-bold px-2.5 py-1 rounded-full border uppercase tracking-wide cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00D68F]/60 focus-visible:ring-offset-2 focus-visible:ring-offset-[#141A22] disabled:opacity-60"
+                                    style={
+                                      item.status === 'realizado'
+                                        ? {
+                                            color: '#00D68F',
+                                            backgroundColor: '#00D68F26',
+                                            borderColor: '#00D68F4D',
+                                          }
+                                        : {
+                                            color: '#FBBF24',
+                                            backgroundColor: '#FBBF2414',
+                                            borderColor: '#FBBF2440',
+                                          }
                                     }
-                                  : {
-                                      color: '#FBBF24',
-                                      backgroundColor: '#FBBF2414',
-                                      borderColor: '#FBBF2440',
-                                    }
-                              }
-                            >
-                              {idSalvandoStatus === item.id ? (
-                                <Loader2 className="w-3 h-3 animate-spin" aria-hidden="true" />
-                              ) : item.status === 'realizado' ? (
-                                <>
-                                  <CheckCircle2 className="w-3 h-3" aria-hidden="true" />
-                                  Realizado
-                                </>
-                              ) : (
-                                <>
-                                  <Clock className="w-3 h-3" aria-hidden="true" />
-                                  Previsto
-                                </>
-                              )}
-                            </button>
-                          ) : item.status === 'realizado' ? (
-                            <span
-                              role="img"
-                              aria-label="Realizado"
-                              className="inline-flex items-center gap-1 text-[11px] font-bold uppercase tracking-wide text-[#00D68F] bg-[#00D68F]/15 px-2.5 py-1 rounded-full border border-[#00D68F]/30"
-                            >
-                              <CheckCircle2 className="w-3 h-3" aria-hidden="true" />
-                              Realizado
-                            </span>
-                          ) : (
-                            <span
-                              role="img"
-                              aria-label="Previsto"
-                              className="inline-flex items-center gap-1 text-[11px] font-bold uppercase tracking-wide text-amber-400 bg-amber-400/15 px-2.5 py-1 rounded-full border border-amber-400/30"
-                            >
-                              <Clock className="w-3 h-3" aria-hidden="true" />
-                              Previsto
-                            </span>
-                          )}
-                        </td>
-                        <td
-                          className={`py-3 px-4 text-right whitespace-nowrap font-mono font-bold text-sm ${
-                            isCredito ? 'text-[#00D68F]' : 'text-[#FF5C5C]'
-                          }`}
-                        >
-                          {podeEditarInline(item) ? (
-                            <CelulaEditavelLancamento
-                              rotuloLancamento={item.descricao || item.data}
-                              campo="valor"
-                              nomeCampo="valor"
-                              valorExibido={`${isCredito ? '+' : '-'} ${formatCurrency(item.valor)}`}
-                              valorBruto={String(item.valor)}
-                              tipo="valor"
-                              className={cn(
-                                'text-right',
-                                isCredito ? 'text-[#00D68F]' : 'text-[#FF5C5C]',
-                              )}
-                              onSalvar={(v) => salvarCampoInline(item.id, 'valor', v)}
-                            />
-                          ) : (
-                            <>
-                              {isCredito ? '+' : '-'} {formatCurrency(item.valor)}
-                            </>
-                          )}
-                        </td>
-                        <td className="py-3 px-4 text-center whitespace-nowrap">
-                          <button
-                            onClick={() => iniciarEdicao(item)}
-                            title="Editar Lançamento"
-                            aria-label={`Editar lançamento ${item.descricao || item.data}`}
-                            className="p-1.5 text-gray-500 hover:text-[#00D68F] hover:bg-[#00D68F]/10 rounded transition-colors cursor-pointer mr-1"
-                          >
-                            <Pencil className="w-4 h-4" />
-                          </button>
-                          <button
-                            onClick={() => handleExcluirLancamento(item.id)}
-                            title="Excluir Lançamento"
-                            aria-label={`Excluir lançamento ${item.descricao || item.data}`}
-                            className="p-1.5 text-gray-500 hover:text-[#FF5C5C] hover:bg-[#FF5C5C]/10 rounded transition-colors cursor-pointer"
-                          >
-                            <Trash2 className="w-4 h-4" />
-                          </button>
-                        </td>
-                      </tr>
+                                  >
+                                    {idSalvandoStatus === item.id ? (
+                                      <Loader2
+                                        className="w-3 h-3 animate-spin"
+                                        aria-hidden="true"
+                                      />
+                                    ) : item.status === 'realizado' ? (
+                                      <>
+                                        <CheckCircle2 className="w-3 h-3" aria-hidden="true" />
+                                        Realizado
+                                      </>
+                                    ) : (
+                                      <>
+                                        <Clock className="w-3 h-3" aria-hidden="true" />
+                                        Previsto
+                                      </>
+                                    )}
+                                  </button>
+                                ) : item.status === 'realizado' ? (
+                                  <span
+                                    role="img"
+                                    aria-label="Realizado"
+                                    className="inline-flex items-center gap-1 text-[11px] font-bold uppercase tracking-wide text-[#00D68F] bg-[#00D68F]/15 px-2.5 py-1 rounded-full border border-[#00D68F]/30"
+                                  >
+                                    <CheckCircle2 className="w-3 h-3" aria-hidden="true" />
+                                    Realizado
+                                  </span>
+                                ) : (
+                                  <span
+                                    role="img"
+                                    aria-label="Previsto"
+                                    className="inline-flex items-center gap-1 text-[11px] font-bold uppercase tracking-wide text-amber-400 bg-amber-400/15 px-2.5 py-1 rounded-full border border-amber-400/30"
+                                  >
+                                    <Clock className="w-3 h-3" aria-hidden="true" />
+                                    Previsto
+                                  </span>
+                                )}
+                              </td>
+                              <td
+                                className={`py-3 px-4 text-right whitespace-nowrap font-mono font-bold text-sm ${
+                                  isCredito ? 'text-[#00D68F]' : 'text-[#FF5C5C]'
+                                }`}
+                              >
+                                {podeEditarInline(item) ? (
+                                  <CelulaEditavelLancamento
+                                    rotuloLancamento={item.descricao || item.data}
+                                    campo="valor"
+                                    nomeCampo="valor"
+                                    valorExibido={`${isCredito ? '+' : '-'} ${formatCurrency(item.valor)}`}
+                                    valorBruto={String(item.valor)}
+                                    tipo="valor"
+                                    className={cn(
+                                      'text-right',
+                                      isCredito ? 'text-[#00D68F]' : 'text-[#FF5C5C]',
+                                    )}
+                                    onSalvar={(v) => salvarCampoInline(item.id, 'valor', v)}
+                                  />
+                                ) : (
+                                  <>
+                                    {isCredito ? '+' : '-'} {formatCurrency(item.valor)}
+                                  </>
+                                )}
+                              </td>
+                              {/* AÇÕES RÁPIDAS na linha: editar, duplicar e excluir direto —
+                            sem menu escondido. */}
+                              <td className="py-3 px-4 text-center whitespace-nowrap">
+                                <div className="inline-flex items-center gap-1">
+                                  {podeEditarInline(item) ? (
+                                    <>
+                                      <button
+                                        onClick={() => iniciarEdicao(item)}
+                                        title="Editar Lançamento"
+                                        aria-label={`Editar lançamento ${item.descricao || item.data}`}
+                                        className="p-1.5 text-gray-400 hover:text-[#00D68F] hover:bg-[#00D68F]/10 rounded transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00D68F]/60"
+                                      >
+                                        <Pencil className="w-4 h-4" />
+                                      </button>
+                                      <button
+                                        onClick={() => duplicarParaFormulario(item)}
+                                        title="Duplicar Lançamento (preenche o formulário com os dados)"
+                                        aria-label={`Duplicar lançamento ${item.descricao || item.data}`}
+                                        className="p-1.5 text-gray-400 hover:text-blue-400 hover:bg-blue-400/10 rounded transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400/60"
+                                      >
+                                        <Copy className="w-4 h-4" />
+                                      </button>
+                                      <button
+                                        onClick={() => handleExcluirLancamento(item.id)}
+                                        title="Excluir Lançamento"
+                                        aria-label={`Excluir lançamento ${item.descricao || item.data}`}
+                                        className="p-1.5 text-gray-400 hover:text-[#FF5C5C] hover:bg-[#FF5C5C]/10 rounded transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF5C5C]/60"
+                                      >
+                                        <Trash2 className="w-4 h-4" />
+                                      </button>
+                                    </>
+                                  ) : (
+                                    <span className="text-[10px] text-gray-600 italic">
+                                      só leitura
+                                    </span>
+                                  )}
+                                </div>
+                              </td>
+                            </tr>
+                          )
+                        })}
+                      </Fragment>
                     )
                   })
                 )}
@@ -2611,7 +2793,7 @@ export default function LancamentosPage() {
               <tfoot className="border-t-2 border-[#232B36] bg-[#0B0F14] text-sm">
                 <tr>
                   <td
-                    colSpan={5}
+                    colSpan={4}
                     className="py-2.5 px-4 text-right text-[11px] uppercase tracking-wide text-gray-400 font-semibold"
                   >
                     <span className="inline-flex items-center gap-1.5">
@@ -2629,7 +2811,7 @@ export default function LancamentosPage() {
                 </tr>
                 <tr>
                   <td
-                    colSpan={5}
+                    colSpan={4}
                     className="py-2.5 px-4 text-right text-[11px] uppercase tracking-wide text-gray-400 font-semibold"
                   >
                     <span className="inline-flex items-center gap-1.5">
@@ -2644,7 +2826,7 @@ export default function LancamentosPage() {
                   <td aria-hidden="true" />
                 </tr>
                 <tr className="border-t border-[#2A3441] bg-[#0E141D]">
-                  <td colSpan={5} className="py-3 px-4 text-right text-white font-bold text-sm">
+                  <td colSpan={4} className="py-3 px-4 text-right text-white font-bold text-sm">
                     Saldo Atual{' '}
                     <span className="font-normal text-xs text-gray-400">
                       (= saldos iniciais + créditos − débitos realizados; previsto não entra)
