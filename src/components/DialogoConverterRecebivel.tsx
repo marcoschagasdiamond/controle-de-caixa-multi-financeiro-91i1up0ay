@@ -163,6 +163,10 @@ export function DialogoConverterRecebivel({
         lancamento_id: lanc.id,
         total_parcelas: nParcelas > 1 ? nParcelas : null,
         plano_conta_id: convPlanoId,
+        // Contratos A PAGAR convertidos: parcelas lançadas contam como pagas
+        ...(r.tipo === 'pagar'
+          ? { parcelas_pagas: Math.min(nParcelas || 1, (r.parcelas_pagas ?? 0) + 1) }
+          : {}),
       })
 
       toast({

@@ -142,6 +142,7 @@ export function DialogoImportarRecebiveis({
             gatilho_outro: l.gatilho_outro,
             observacao: l.observacao,
             plano_conta_id: l.plano_conta_id,
+            tipo: 'receber', // CSV importa contratos A RECEBER (a pagar é criado na tela)
           })
           importados++
         } catch (err: any) {

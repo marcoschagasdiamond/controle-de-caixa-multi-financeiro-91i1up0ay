@@ -15,6 +15,9 @@ import { Textarea } from '@/components/ui/textarea'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { DialogoConverterRecebivel } from '@/components/DialogoConverterRecebivel'
 import { DialogoImportarRecebiveis } from '@/components/DialogoImportarRecebiveis'
+import { DialogoParcelasPagar } from '@/components/DialogoParcelasPagar'
+import { DialogoEncerrarAcordo } from '@/components/DialogoEncerrarAcordo'
+import { infoParcelasPagar } from '@/lib/parcelasPagar'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -49,6 +52,9 @@ import {
   AlertTriangle,
   Landmark,
   FileText,
+  Ban,
+  ListChecks,
+  FileWarning,
 } from 'lucide-react'
 
 // Rótulos do "status do gatilho" (sem data definida)
@@ -113,8 +119,6 @@ export function RecebiveisSemData({
   editarRecebivelId,
   editarOcorrenciaId,
 }: Props) {
-  const { toast } = useToast()
-
   const [recebiveis, setRecebiveis] = useState<RecebivelSemData[]>([])
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
@@ -139,9 +143,12 @@ export function RecebiveisSemData({
   const [tipoForm, setTipoForm] = useState<'receber' | 'pagar'>('receber')
   const [valorParcelaStr, setValorParcelaStr] = useState('')
   const [condicaoExtincao, setCondicaoExtincao] = useState('')
-  const [encerrando, setEncerrando] = useState<{ id: string; desc: string } | null>(null)
-  const [encerrandoMotivo, setEncerrandoMotivo] = useState('')
-  const [encerrandoSaving, setEncerrandoSaving] = useState(false)
+  const [encerrando, setEncerrando] = useState<RecebivelSemData | null>(null)
+  const [parcelaValor, setParcelaValor] = useState('')
+  const [parcelaEditada, setParcelaEditada] = useState<'numero' | 'valor' | null>(null)
+  const [parcelasAberto, setParcelasAberto] = useState<RecebivelSemData | null>(null)
+  // FILTRO POR TIPO no cabeçalho da lista: 'todos' | 'receber' | 'pagar'
+  const [filtroTipo, setFiltroTipo] = useState<'todos' | 'receber' | 'pagar'>('todos')
 
   // FILTROS DA LISTA (estado local, sem persistência)
   const [filtroTexto, setFiltroTexto] = useState('')
@@ -373,6 +380,10 @@ export function RecebiveisSemData({
           observacao: observacao.trim() || null,
           plano_conta_id: selectedPlanoId || null,
           recorrencia_meses: nRecorrencia >= 2 ? nRecorrencia : null,
+          // Contratos A PAGAR: tipo, valor da parcela e condição de extinção
+          tipo: tipoForm,
+          valor_parcela: tipoForm === 'pagar' && parcelaAplicada != null ? parcelaAplicada : null,
+          condicao_extincao: tipoForm === 'pagar' ? condicaoExtincao.trim() || null : null,
         })
 
         // Sincroniza as ocorrências futuras com a nova data prevista/recorrência
@@ -424,6 +435,10 @@ export function RecebiveisSemData({
         observacao: observacao.trim() || null,
         plano_conta_id: selectedPlanoId || null,
         recorrencia_meses: nRecorrencia >= 2 ? nRecorrencia : null,
+        // Contratos A PAGAR: tipo, valor da parcela e condição de extinção
+        tipo: tipoForm,
+        valor_parcela: tipoForm === 'pagar' && parcelaAplicada != null ? parcelaAplicada : null,
+        condicao_extincao: tipoForm === 'pagar' ? condicaoExtincao.trim() || null : null,
       })
       // Ocorrências 2..N (+1 mês cada); a 1ª é o próprio registro
       if (nRecorrencia >= 2 && dataPrevista) {
@@ -509,8 +524,9 @@ export function RecebiveisSemData({
   // mostram todas as empresas — o badge de empresa por item identifica a origem.
   const passaFiltroFinanceiro = (financeiroId: string) =>
     !financeiroPadraoId || financeiroPadraoId === 'todos' || financeiroId === financeiroPadraoId
-  // Filtros de estado local (texto, valor, período) aplicados ao financeiro do Passo 1
+  // Filtros de estado local (texto, valor, período, tipo) aplicados ao financeiro do Passo 1
   const passaFiltrosLocais = (r: RecebivelSemData) => {
+    if (filtroTipo !== 'todos' && (r.tipo || 'receber') !== filtroTipo) return false
     if (filtroTexto) {
       const t = removerAcentos(filtroTexto.toLowerCase())
       const alvo = removerAcentos(
@@ -541,6 +557,7 @@ export function RecebiveisSemData({
     [
       recebiveis,
       financeiroPadraoId,
+      filtroTipo,
       filtroTexto,
       filtroValorMin,
       filtroValorMax,
@@ -587,6 +604,7 @@ export function RecebiveisSemData({
     [
       recebiveis,
       financeiroPadraoId,
+      filtroTipo,
       filtroTexto,
       filtroValorMin,
       filtroValorMax,
@@ -795,7 +813,18 @@ export function RecebiveisSemData({
                     id="rec-valor"
                     name="valor"
                     value={valorTotal}
-                    onValueChange={setValorTotal}
+                    onValueChange={(v) => {
+                      setValorTotal(v)
+                      if (tipoForm === 'pagar') {
+                        // Cálculo mútuo disparado pelo total
+                        const m = calcularParcelaMutuo(v, numParcelas, valorParcelaStr)
+                        if (parcelaEditada === 'valor') {
+                          if (m.parcelas !== numParcelas) setNumParcelas(m.parcelas)
+                        } else if (m.parcela !== valorParcelaStr) {
+                          setValorParcelaStr(m.parcela)
+                        }
+                      }
+                    }}
                     placeholder="0,00"
                     className="bg-[#0B0F14] border-[#232B36] text-white"
                     required
@@ -811,7 +840,12 @@ export function RecebiveisSemData({
                     value={numParcelas}
                     onValueChange={(v) => {
                       setNumParcelas(v)
-                      if (tipoForm === 'pagar') setParcelaEditada('numero')
+                      if (tipoForm === 'pagar') {
+                        setParcelaEditada('numero')
+                        // Cálculo mútuo: total + nº → recalcula o valor da parcela
+                        const m = calcularParcelaMutuo(valorTotal, v, valorParcelaStr)
+                        if (m.parcela !== valorParcelaStr) setValorParcelaStr(m.parcela)
+                      }
                     }}
                     placeholder="Vazio = pagamento único"
                     className="bg-[#0B0F14] border-[#232B36] text-white"
@@ -837,6 +871,9 @@ export function RecebiveisSemData({
                       onValueChange={(v) => {
                         setParcelaValor(v)
                         setParcelaEditada('valor')
+                        // Cálculo mútuo: total + valor da parcela → sugere nº de parcelas
+                        const m = calcularParcelaMutuo(valorTotal, numParcelas, v)
+                        if (m.parcelas !== numParcelas) setNumParcelas(m.parcelas)
                       }}
                       placeholder="0,00"
                       className="bg-[#0B0F14] border-[#232B36] text-white"
@@ -1136,6 +1173,40 @@ export function RecebiveisSemData({
               Limpar filtros
             </button>
           )}
+          {/* SELETOR A RECEBER / A PAGAR no cabeçalho da lista */}
+          <div
+            className="mt-3 flex items-center gap-1.5 flex-wrap"
+            role="group"
+            aria-label="Filtrar por tipo de contrato"
+          >
+            {(
+              [
+                { v: 'todos', l: 'Todos' },
+                { v: 'receber', l: 'A Receber' },
+                { v: 'pagar', l: 'A Pagar' },
+              ] as const
+            ).map(({ v, l }) => (
+              <Button
+                key={v}
+                type="button"
+                size="sm"
+                aria-pressed={filtroTipo === v}
+                onClick={() => setFiltroTipo(v)}
+                className={cn(
+                  'text-[11px] font-bold cursor-pointer h-7 px-2.5',
+                  filtroTipo === v
+                    ? v === 'pagar'
+                      ? 'bg-[#FF5C5C] hover:bg-[#E04B4B] text-[#0B0F14]'
+                      : v === 'receber'
+                        ? 'bg-[#00D68F] hover:bg-[#00B97A] text-[#0B0F14]'
+                        : 'bg-[#2A3441] hover:bg-[#33404F] text-white'
+                    : 'border border-[#232B36] bg-transparent text-gray-400 hover:text-white hover:bg-[#1E2633]',
+                )}
+              >
+                {l}
+              </Button>
+            ))}
+          </div>
         </div>
         <CardContent className="p-0">
           {loading ? (
@@ -1262,8 +1333,7 @@ export function RecebiveisSemData({
                             </span>
                             {parcelas.pendentes > 0 && (
                               <span className="text-gray-500">
-                                · pendente{' '}
-                                {formatCurrency(Number(r.valor_total) - Number(r.valor_pago))}
+                                · pendente {formatCurrency(parcelas.valorPendente)}
                               </span>
                             )}
                           </>
