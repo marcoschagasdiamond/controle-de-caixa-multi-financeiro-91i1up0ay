@@ -171,6 +171,44 @@ export interface Budget {
   updated_at?: string
 }
 
+// ==== PATRIMÔNIO (bens) ====
+// Bem patrimonial de um financeiro (empresa dona do bem): segregação
+// patrimonial igual a mutuos. Campos específicos por tipo (placa, matrícula
+// etc.) ficam nulos quando não se aplicam. A depreciação é CALCULADA
+// (src/lib/patrimonio.ts) — nunca gravada: valor contábil = aquisição −
+// depreciação acumulada, com taxa padrão por tipo. Nesta etapa 1 não existe
+// baixa/venda: status 'vendido' é reservado para rodadas futuras.
+export type PatrimonioTipoBem = 'veiculo' | 'imovel' | 'equipamento' | 'movel' | 'outro'
+
+export interface PatrimonioBem {
+  id: string
+  user_id: string
+  organizacao_id?: string | null
+  financeiro_id: string
+  tipo: PatrimonioTipoBem
+  nome: string
+  descricao?: string | null
+  marca?: string | null
+  modelo?: string | null
+  numero_serie?: string | null
+  placa?: string | null
+  renavam?: string | null
+  ano_fabricacao?: number | null
+  endereco?: string | null
+  matricula_imovel?: string | null
+  documento?: string | null
+  valor_aquisicao: number
+  data_aquisicao: string // YYYY-MM-DD
+  forma_pagamento?: string | null
+  conta_id?: string | null
+  valor_mercado?: number | null
+  taxa_depreciacao_anual: number // fração decimal (0.2 = 20%/ano)
+  status: 'ativo' | 'vendido'
+  observacao?: string | null
+  created_at?: string
+  updated_at?: string
+}
+
 // Ocorrência mensal de um recebível com recorrência (recebivel_pai_id).
 // Cada ocorrência tem sua própria data prevista e alimenta os Alertas de
 // vencimento; receber/converter marca só ela (não apaga as futuras).

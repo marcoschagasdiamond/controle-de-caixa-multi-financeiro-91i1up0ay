@@ -10,6 +10,7 @@ import FluxoCaixaPage from '@/pages/FluxoCaixa'
 import BudgetPage from '@/pages/Budget'
 import NecessidadeCaixaPage from '@/pages/NecessidadeCaixa'
 import MutuosPage from '@/pages/Mutuos'
+import PatrimonioPage from '@/pages/Patrimonio'
 import FechamentoPage from '@/pages/Fechamento'
 import ConfiguracoesPage from '@/pages/Configuracoes'
 import ComparativoAnualPage from '@/pages/ComparativoAnual'
@@ -31,6 +32,7 @@ const router = createBrowserRouter([
       { path: 'budget', element: <BudgetPage /> },
       { path: 'necessidade-caixa', element: <NecessidadeCaixaPage /> },
       { path: 'mutuos', element: <MutuosPage /> },
+      { path: 'patrimonio', element: <PatrimonioPage /> },
       { path: 'fechamento', element: <FechamentoPage /> },
       { path: 'comparativo-anual', element: <ComparativoAnualPage /> },
       { path: 'dre', element: <DREPage /> },
