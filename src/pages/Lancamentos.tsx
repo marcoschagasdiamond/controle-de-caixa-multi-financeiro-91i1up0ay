@@ -132,6 +132,8 @@ import { useAuth } from '@/hooks/use-auth'
 import { dataUltimaParcela, mesPorExtenso } from '@/lib/recorrentes'
 import CelulaEditavelLancamento from '@/components/CelulaEditavelLancamento'
 import TabelaAnualRecorrentes from '@/components/TabelaAnualRecorrentes'
+import TextoComDestaque from '@/components/TextoComDestaque'
+import GraficoTotaisExtrato from '@/components/GraficoTotaisExtrato'
 import { RecebiveisSemData } from '@/components/RecebiveisSemData'
 import { LancamentoRecorrente } from '@/types/financeiro'
 
@@ -2263,6 +2265,18 @@ export default function LancamentosPage() {
         </CardHeader>
 
         <CardContent className="p-0">
+          {/* GRÁFICO DOS TOTAIS DO EXTRATO: créditos vs. débitos do MESMO recorte
+              da tabela (lancamentosFiltrados + saldos iniciais) — muda junto com
+              os filtros e a busca rápida. */}
+          <div className="px-4 pt-4 pb-3 border-b border-[#232B36] max-w-md">
+            <GraficoTotaisExtrato
+              creditos={totaisExtrato.creditos}
+              debitos={totaisExtrato.debitos}
+              contexto={
+                financeiros.find((f) => f.id === selectedFinId)?.nome || 'Todas as empresas'
+              }
+            />
+          </div>
           <div className="overflow-x-auto">
             <table className="w-full text-left text-sm text-gray-300">
               <thead className="bg-[#0B0F14] border-b border-[#2A3441] text-xs text-gray-400 uppercase tracking-wider font-semibold">
@@ -2374,23 +2388,26 @@ export default function LancamentosPage() {
                                 rotuloLancamento={item.descricao || item.data}
                                 campo="descricao"
                                 nomeCampo="descrição"
-                                valorExibido={item.descricao}
+                                valorExibido={
+                                  <TextoComDestaque texto={item.descricao} busca={filtroBusca} />
+                                }
                                 valorBruto={item.descricao}
                                 tipo="texto"
                                 onSalvar={(v) => salvarCampoInline(item.id, 'descricao', v)}
                               />
                             ) : (
-                              item.descricao
+                              <TextoComDestaque texto={item.descricao} busca={filtroBusca} />
                             )}
                           </div>
                           {item.contraparte && (
                             <div className="text-[11px] text-gray-400">
-                              Favorecido: {item.contraparte}
+                              Favorecido:{' '}
+                              <TextoComDestaque texto={item.contraparte} busca={filtroBusca} />
                             </div>
                           )}
                           {item.documento && (
                             <div className="text-[11px] text-gray-500 font-mono">
-                              Doc: {item.documento}
+                              Doc: <TextoComDestaque texto={item.documento} busca={filtroBusca} />
                             </div>
                           )}
                           {item.data_vencimento && (
@@ -2417,13 +2434,27 @@ export default function LancamentosPage() {
                                   rotuloLancamento={item.descricao || item.data}
                                   campo="observacao"
                                   nomeCampo="observação"
-                                  valorExibido={`Obs: ${item.observacao}`}
+                                  valorExibido={
+                                    <>
+                                      Obs:{' '}
+                                      <TextoComDestaque
+                                        texto={item.observacao || ''}
+                                        busca={filtroBusca}
+                                      />
+                                    </>
+                                  }
                                   valorBruto={item.observacao}
                                   tipo="texto"
                                   onSalvar={(v) => salvarCampoInline(item.id, 'observacao', v)}
                                 />
                               ) : (
-                                `Obs: ${item.observacao}`
+                                <>
+                                  Obs:{' '}
+                                  <TextoComDestaque
+                                    texto={item.observacao || ''}
+                                    busca={filtroBusca}
+                                  />
+                                </>
                               )}
                             </div>
                           )}

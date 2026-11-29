@@ -10,6 +10,11 @@ import { useEffect, useMemo, useState } from 'react'
 import { Financeiro, Lancamento, LancamentoRecorrente } from '@/types/financeiro'
 import { formatCurrency } from '@/lib/formatters'
 import { numeroParcela, recorrenteOcorreEm } from '@/lib/recorrentes'
+import {
+  classificarMesesRecorrente,
+  rotuloStatusOcorrencia,
+  type StatusOcorrenciaMes,
+} from '@/lib/projecaoRealizado'
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { CalendarClock, Pencil, Trash2, Pause } from 'lucide-react'
@@ -107,6 +112,8 @@ interface LinhaProjecao {
   parcelaTotal?: number // M de "N/M" (só nas linhas de parcelado)
   observacao?: string | null // texto discreto sob o rótulo da linha
   ativa: boolean // false = recorrente pausado (aparece leve, fora dos totais)
+  // Status projetado × realizado da ocorrência de cada mês (null = sem ocorrência)
+  statusMeses: (StatusOcorrenciaMes | null)[]
 }
 
 interface Props {
@@ -203,6 +210,7 @@ export default function TabelaAnualRecorrentes({
       if (parcelado) {
         // Todas as parcelas do ano agrupadas em uma linha, cada valor no mês
         // do seu vencimento
+        const statusMeses = classificarMesesRecorrente(r, lancamentosVisiveis, ano)
         const valores = Array.from({ length: 12 }, () => 0)
         const parcelasNumeros = Array.from({ length: 12 }, (): number | null => null)
         for (let m = 0; m < 12; m++) {
@@ -226,11 +234,13 @@ export default function TabelaAnualRecorrentes({
           parcelasNumeros,
           parcelaTotal: r.total_parcelas,
           ativa: r.ativo,
+          statusMeses,
         })
         continue
       }
 
       // Mensal contínua: 1 linha com o valor em cada mês de ocorrência
+      const statusMeses = classificarMesesRecorrente(r, lancamentosVisiveis, ano)
       const valores = Array.from({ length: 12 }, (_, m) => {
         const dataISO = `${ano}-${String(m + 1).padStart(2, '0')}-15`
         return recorrenteOcorreEm(dataISO, r.dia_mes, r.data_inicial, r.total_parcelas)
@@ -245,6 +255,7 @@ export default function TabelaAnualRecorrentes({
         valores,
         parcelado: false,
         ativa: r.ativo,
+        statusMeses,
       })
     }
 
@@ -437,6 +448,13 @@ export default function TabelaAnualRecorrentes({
                     </td>
                     {l.valores.map((v, m) => {
                       const nParcela = l.parcelasNumeros?.[m] ?? null
+                      const statusMes = l.statusMeses?.[m] ?? null
+                      const corStatus =
+                        statusMes === 'realizada'
+                          ? '#00D68F'
+                          : statusMes === 'nao_realizada'
+                            ? '#FF5C5C'
+                            : '#FBBF24'
                       return (
                         <td
                           key={m}
@@ -453,14 +471,22 @@ export default function TabelaAnualRecorrentes({
                           {v === 0 ? (
                             '—'
                           ) : (
-                            <>
+                            <div
+                              className="inline-flex flex-col items-center gap-0.5 px-1 py-0.5 rounded-md border"
+                              title={statusMes ? rotuloStatusOcorrencia(statusMes) : undefined}
+                            >
+                              <span
+                                aria-hidden="true"
+                                className="w-1.5 h-1.5 rounded-full"
+                                style={{ backgroundColor: corStatus }}
+                              />
                               {formatCurrency(v).replace('R$', '').trim()}
                               {nParcela !== null && (
-                                <span className="block font-sans text-[9px] leading-tight text-gray-400">
+                                <span className="font-sans text-[9px] leading-tight text-gray-400">
                                   {nParcela}/{l.parcelaTotal}
                                 </span>
                               )}
-                            </>
+                            </div>
                           )}
                         </td>
                       )
