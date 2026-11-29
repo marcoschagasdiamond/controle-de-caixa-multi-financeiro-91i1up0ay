@@ -127,7 +127,8 @@ export default function RelatoriosPage() {
       if (r.error) throw r.error
       if (f.error) throw f.error
       setPastas((p.data as PastaRelatorio[]) || [])
-      setRelatorios((r.data as RelatorioSalvo[]) || [])
+      // snapshot chega do banco como Json — converte via unknown para o tipo
+      setRelatorios((r.data as unknown as RelatorioSalvo[]) || [])
       setFinanceiros((f.data as Financeiro[]) || [])
     } catch (err: any) {
       toast({
@@ -152,12 +153,12 @@ export default function RelatoriosPage() {
   // ===== Ações =====
   const criarPasta = async () => {
     const nome = nomeNovaPasta.trim()
-    if (!nome) return
+    if (!nome || !user) return
     setSalvando(true)
     try {
       const { data, error } = await supabase
         .from('relatorios_pastas')
-        .insert({ nome })
+        .insert({ nome, user_id: user.id })
         .select()
         .single()
       if (error) throw error
@@ -219,7 +220,7 @@ export default function RelatoriosPage() {
   const criarRelatorio = async () => {
     if (!novoRelatorio || !pastaAberta) return
     const nome = nomeNovoRelatorio.trim()
-    if (!nome) return
+    if (!nome || !user) return
     setSalvando(true)
     try {
       // NOVO: cria com filtros vazios; os filtros reais são gravados pelo
@@ -233,11 +234,13 @@ export default function RelatoriosPage() {
           termo: '',
           filtro_tipo: 'todos',
           filtro_status: 'todos',
+          user_id: user.id,
         })
         .select()
         .single()
       if (error) throw error
-      setRelatorios((prev) => [data as RelatorioSalvo, ...prev])
+      // snapshot chega do banco como Json — converte via unknown
+      setRelatorios((prev) => [data as unknown as RelatorioSalvo, ...prev])
       setNovoRelatorio(null)
       setNomeNovoRelatorio('')
       toast({
@@ -748,7 +751,12 @@ export default function RelatoriosPage() {
                         {total.length} relatório(s) — {vivos} vivo(s), {congelados} congelado(s)
                       </p>
                     </div>
-                    <div className="flex gap-1 shrink-0" onClick={(e) => e.stopPropagation()}>
+                    <div
+                      role="presentation"
+                      className="flex gap-1 shrink-0"
+                      onClick={(e) => e.stopPropagation()}
+                      onKeyDown={(e) => e.stopPropagation()}
+                    >
                       <Button
                         variant="ghost"
                         size="icon"

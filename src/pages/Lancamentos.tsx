@@ -41,6 +41,12 @@ import {
   PencilLine,
   FolderPlus,
   FolderOpen as FolderOpenIcon,
+  Pencil,
+  Tag,
+  ChevronDown,
+  CalendarClock,
+  Repeat,
+  X,
 } from 'lucide-react'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import {
@@ -51,7 +57,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
-import { Pencil, Tag, ChevronDown } from 'lucide-react'
+
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -107,7 +113,6 @@ import { useAcessoFinanceiros } from '@/hooks/use-acesso-financeiros'
 import { useAuth } from '@/hooks/use-auth'
 import { dataUltimaParcela, mesPorExtenso } from '@/lib/recorrentes'
 import CelulaEditavelLancamento from '@/components/CelulaEditavelLancamento'
-import { CalendarClock, Repeat, Pencil, X } from 'lucide-react'
 import TabelaAnualRecorrentes from '@/components/TabelaAnualRecorrentes'
 import { RecebiveisSemData } from '@/components/RecebiveisSemData'
 import { LancamentoRecorrente } from '@/types/financeiro'
@@ -1136,7 +1141,7 @@ export default function LancamentosPage() {
         nome: nomeRelatorioSalvar.trim(),
         modo: modoRelatorioSalvar,
         filtro: filtroAtual,
-        filtrosTexto: descreverFiltros(filtroAtual, nomeFinanceiroAtual()),
+        filtrosTexto: descreverFiltros(filtroAtual, contextoRelatorio),
         lancamentos: lancamentosFiltrados,
         contas,
         planos,
@@ -2353,7 +2358,7 @@ export default function LancamentosPage() {
           <DialogHeader>
             <DialogTitle>Relatório da busca</DialogTitle>
             <DialogDescription className="text-gray-400">
-              {descreverFiltros(filtroAtual, nomeFinanceiroAtual())}
+              {descreverFiltros(filtroAtual, contextoRelatorio)}
             </DialogDescription>
           </DialogHeader>
 
