@@ -8,7 +8,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
-import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react'
+import React, { Fragment, useState, useEffect, useMemo, useRef, useCallback } from 'react'
 import { FinanceiroService } from '@/services/financeiro'
 import { Financeiro, ContaBancaria, PlanoConta, Lancamento } from '@/types/financeiro'
 import { formatCurrency, formatDateBR, getTodayISODate } from '@/lib/formatters'
@@ -61,6 +61,7 @@ import {
   MousePointerClick,
   Copy,
   Link2,
+  CalendarCheck,
 } from 'lucide-react'
 import {
   agruparLancamentosPorDia,
