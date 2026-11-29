@@ -16,6 +16,7 @@ import {
   garantirCategoriasVenda,
   type CategoriasVenda,
 } from '@/services/patrimonio'
+import { FinanceiroService } from '@/services/financeiro'
 import { depreciacaoDoBem, vendaDoBem, rotuloTipoBem, TIPOS_BEM } from '@/lib/patrimonio'
 import type { PatrimonioBem, Financeiro, ContaBancaria, PlanoConta } from '@/types/financeiro'
 import { formatCurrency, formatDateBR, getTodayISODate } from '@/lib/formatters'
@@ -71,6 +72,8 @@ export default function DialogoVenderBem({
   const [trocaTipo, setTrocaTipo] = useState<PatrimonioBem['tipo']>('outro')
   const [comprador, setComprador] = useState('')
   const [categorias, setCategorias] = useState<CategoriasVenda | null>(null)
+  // Plano de contas completo (GLOBAL) para os selects de categoria do diálogo.
+  const [plano, setPlano] = useState<PlanoConta[]>([])
   const [salvando, setSalvando] = useState(false)
 
   const dep = useMemo(() => depreciacaoDoBem(bem, dataVenda || undefined), [bem, dataVenda])
@@ -94,11 +97,19 @@ export default function DialogoVenderBem({
   }, [open, bem.id])
 
   // Categorias padrão (procura/cria globais "Venda de bens", "Ganho/Perda…")
+  // + plano de contas para os selects (categorias selecionáveis pelo usuário).
   useEffect(() => {
     if (!open || categorias) return
     let vivo = true
     garantirCategoriasVenda()
-      .then((c) => vivo && setCategorias(c))
+      .then((c) => {
+        if (!vivo) return
+        setCategorias(c)
+        return FinanceiroService.getPlanoContas()
+      })
+      .then((p) => {
+        if (vivo && p) setPlano(p)
+      })
       .catch(() => vivo && setCategorias({ recebimento: null, ganho: null, perda: null }))
     return () => {
       vivo = false
@@ -394,14 +405,24 @@ export default function DialogoVenderBem({
                 <Select
                   value={categorias.recebimento?.id || ''}
                   onValueChange={(v) =>
-                    setCategorias((c) => (c ? { ...c, recebimento: buscarCategoria(c, v) } : c))
+                    setCategorias((c) => (c ? { ...c, recebimento: categoriaPorId(plano, v) } : c))
                   }
                 >
                   <SelectTrigger className="bg-[#0B0F14] border-[#2A3441] text-white text-xs focus-visible:ring-[#00D68F]/25">
                     <SelectValue placeholder="Selecione" />
                   </SelectTrigger>
                   <SelectContent className="bg-[#141A22] border-[#2A3441]">
-                    {semCategoria(categorias)}
+                    <SelectItem value="sem-recebimento" className="text-gray-400">
+                      Nenhuma
+                    </SelectItem>
+                    {plano
+                      .filter((p) => p.tipo === 'receita')
+                      .map((p) => (
+                        <SelectItem key={p.id} value={p.id}>
+                          {p.codigo ? `${p.codigo} · ` : ''}
+                          {p.descricao}
+                        </SelectItem>
+                      ))}
                   </SelectContent>
                 </Select>
               </div>
@@ -410,30 +431,50 @@ export default function DialogoVenderBem({
                 <Select
                   value={categorias.ganho?.id || ''}
                   onValueChange={(v) =>
-                    setCategorias((c) => (c ? { ...c, ganho: buscarCategoria(c, v) } : c))
+                    setCategorias((c) => (c ? { ...c, ganho: categoriaPorId(plano, v) } : c))
                   }
                 >
                   <SelectTrigger className="bg-[#0B0F14] border-[#2A3441] text-white text-xs focus-visible:ring-[#00D68F]/25">
                     <SelectValue placeholder="Selecione" />
                   </SelectTrigger>
                   <SelectContent className="bg-[#141A22] border-[#2A3441]">
-                    {semCategoria(categorias)}
+                    <SelectItem value="sem-ganho" className="text-gray-400">
+                      Nenhuma
+                    </SelectItem>
+                    {plano
+                      .filter((p) => p.tipo === 'receita')
+                      .map((p) => (
+                        <SelectItem key={p.id} value={p.id}>
+                          {p.codigo ? `${p.codigo} · ` : ''}
+                          {p.descricao}
+                        </SelectItem>
+                      ))}
                   </SelectContent>
                 </Select>
               </div>
               <div className="space-y-1.5">
-                <Label className="text-xs text-xs text-gray-400">Cat. perda</Label>
+                <Label className="text-xs text-gray-400">Cat. perda</Label>
                 <Select
                   value={categorias.perda?.id || ''}
                   onValueChange={(v) =>
-                    setCategorias((c) => (c ? { ...c, perda: buscarCategoria(c, v) } : c))
+                    setCategorias((c) => (c ? { ...c, perda: categoriaPorId(plano, v) } : c))
                   }
                 >
                   <SelectTrigger className="bg-[#0B0F14] border-[#2A3441] text-white text-xs focus-visible:ring-[#00D68F]/25">
                     <SelectValue placeholder="Selecione" />
                   </SelectTrigger>
                   <SelectContent className="bg-[#141A22] border-[#2A3441]">
-                    {semCategoria(categorias)}
+                    <SelectItem value="sem-perda" className="text-gray-400">
+                      Nenhuma
+                    </SelectItem>
+                    {plano
+                      .filter((p) => p.tipo === 'despesa')
+                      .map((p) => (
+                        <SelectItem key={p.id} value={p.id}>
+                          {p.codigo ? `${p.codigo} · ` : ''}
+                          {p.descricao}
+                        </SelectItem>
+                      ))}
                   </SelectContent>
                 </Select>
               </div>
@@ -465,8 +506,7 @@ export default function DialogoVenderBem({
   )
 }
 
-// Lista de categorias do tipo adequado para os selects do diálogo
-// (receita para recebimento/ganho; despesa para perda).
-function semCategoria(c: CategoriasVenda) {
-  return null
+// Procura uma categoria do plano pelo id (seleção nos selects do diálogo).
+function categoriaPorId(plano: PlanoConta[], id: string): PlanoConta | null {
+  return plano.find((p) => p.id === id) || null
 }
