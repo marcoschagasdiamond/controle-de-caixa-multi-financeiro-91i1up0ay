@@ -134,6 +134,8 @@ import CelulaEditavelLancamento from '@/components/CelulaEditavelLancamento'
 import TabelaAnualRecorrentes from '@/components/TabelaAnualRecorrentes'
 import TextoComDestaque from '@/components/TextoComDestaque'
 import GraficoTotaisExtrato from '@/components/GraficoTotaisExtrato'
+import { InputValor, InputData, InputDigitos } from '@/components/MaskedInputs'
+import { parseValorBR, numeroParaMoedaInput } from '@/lib/masks'
 import { RecebiveisSemData } from '@/components/RecebiveisSemData'
 import { LancamentoRecorrente } from '@/types/financeiro'
 
@@ -199,9 +201,10 @@ export default function LancamentosPage() {
     if (editandoRecorrenteId) setRecorrenciaAberta(true)
   }, [editandoRecorrenteId])
 
-  // Valor numérico de UMA parcela (o valor do campo) e o total geral do parcelamento
+  // Valor numérico de UMA parcela (o valor do campo) e o total geral do parcelamento.
+  // parseValorBR entende "1.234,56", "1234.56" e "123456" (máscara de entrada).
   const valorParcela = useMemo(() => {
-    const v = parseFloat(valor.replace(',', '.'))
+    const v = parseValorBR(valor)
     return isNaN(v) ? 0 : v
   }, [valor])
 
@@ -471,7 +474,7 @@ export default function LancamentosPage() {
   const resumoLancamento = useMemo(() => {
     const finNome = financeiros.find((f) => f.id === selectedFinId)?.nome || '—'
     const contaNome = contasDoFinanceiro.find((c) => c.id === selectedContaId)
-    const v = parseFloat(valor.replace(',', '.'))
+    const v = parseValorBR(valor)
     return {
       tipo: tipoLancamento === 'credito' ? 'Crédito' : 'Débito',
       financeiro: finNome,
@@ -521,7 +524,7 @@ export default function LancamentosPage() {
     setSelectedFinId(l.financeiro_id)
     setTipoLancamento(l.tipo)
     setDescricao(l.descricao)
-    setValor(String(l.valor).includes('.') ? String(l.valor) : String(l.valor))
+    setValor(numeroParaMoedaInput(l.valor))
     setDataLancamento(l.data)
     setDataVencimento(l.data_vencimento || '')
     setStatusLancamento(l.status)
@@ -597,7 +600,7 @@ export default function LancamentosPage() {
     setSelectedFinId(r.financeiro_id)
     setTipoLancamento(r.tipo)
     setDescricao(r.descricao)
-    setValor(String(r.valor))
+    setValor(numeroParaMoedaInput(r.valor))
     setDataLancamento(r.data_inicial)
     setDataVencimento('')
     setStatusLancamento('previsto')
@@ -670,7 +673,7 @@ export default function LancamentosPage() {
       return
     }
 
-    const valorNum = parseFloat(valor.replace(',', '.'))
+    const valorNum = parseValorBR(valor)
     if (isNaN(valorNum) || valorNum <= 0) {
       setFormError('Informe um valor monetário positivo válido.')
       return
@@ -1524,12 +1527,12 @@ export default function LancamentosPage() {
                     >
                       R$
                     </span>
-                    <Input
+                    <InputValor
                       id="lanc-valor"
                       required
-                      type="text"
                       value={valor}
-                      onChange={(e) => setValor(e.target.value)}
+                      onValueChange={setValor}
+                      prefixo={false}
                       placeholder="0,00"
                       className={`pl-11 bg-[#141A22] border-2 text-2xl font-mono font-bold h-14 rounded-lg transition-colors ${
                         tipoLancamento === 'credito'
@@ -1553,12 +1556,11 @@ export default function LancamentosPage() {
                     </span>
                     <span className="sr-only">(obrigatório)</span>
                   </Label>
-                  <Input
+                  <InputData
                     id="lanc-data"
-                    type="date"
                     required
                     value={dataLancamento}
-                    onChange={(e) => setDataLancamento(e.target.value)}
+                    onValueChange={setDataLancamento}
                     className="bg-[#141A22] border-2 border-[#2A3441] text-white h-11 rounded-lg focus-visible:border-[#00D68F] focus-visible:ring-[#00D68F]/25"
                   />
                 </div>
@@ -1576,11 +1578,10 @@ export default function LancamentosPage() {
                         opcional
                       </span>
                     </Label>
-                    <Input
+                    <InputData
                       id="lanc-vencimento"
-                      type="date"
                       value={dataVencimento}
-                      onChange={(e) => setDataVencimento(e.target.value)}
+                      onValueChange={setDataVencimento}
                       className="bg-[#141A22] border border-[#232B36] text-gray-300 h-11 rounded-lg focus-visible:border-[#00D68F] focus-visible:ring-[#00D68F]/25"
                     />
                   </div>
@@ -1928,15 +1929,12 @@ export default function LancamentosPage() {
                           >
                             Total de parcelas *
                           </Label>
-                          <Input
+                          <InputDigitos
                             id="totalParcelas"
-                            type="number"
-                            inputMode="numeric"
                             min={2}
                             max={360}
-                            step={1}
                             value={totalParcelas}
-                            onChange={(e) => setTotalParcelas(e.target.value)}
+                            onValueChange={setTotalParcelas}
                             placeholder="Ex: 12"
                             className="w-32 bg-[#141A22] border-[#232B36] text-white font-mono"
                           />
@@ -2226,20 +2224,18 @@ export default function LancamentosPage() {
 
             <div>
               <Label className="text-[10px] text-gray-400 uppercase font-bold">Data Início</Label>
-              <Input
-                type="date"
+              <InputData
                 value={filtroDataInicio}
-                onChange={(e) => setFiltroDataInicio(e.target.value)}
+                onValueChange={setFiltroDataInicio}
                 className="h-8 bg-[#0B0F14] border-[#232B36] text-white text-xs mt-1"
               />
             </div>
 
             <div>
               <Label className="text-[10px] text-gray-400 uppercase font-bold">Data Fim</Label>
-              <Input
-                type="date"
+              <InputData
                 value={filtroDataFim}
-                onChange={(e) => setFiltroDataFim(e.target.value)}
+                onValueChange={setFiltroDataFim}
                 className="h-8 bg-[#0B0F14] border-[#232B36] text-white text-xs mt-1"
               />
             </div>

@@ -49,6 +49,9 @@ import { AbaOrganizacao } from '@/components/AbaOrganizacao'
 import ArvorePlanoContas from '@/components/ArvorePlanoContas'
 import FormularioGrupo, { ModoGrupo } from '@/components/FormularioGrupo'
 import FormularioCategoria, { ModoCategoria } from '@/components/FormularioCategoria'
+import { InputValor, InputData, InputDigitos, InputDocumento } from '@/components/MaskedInputs'
+import { parseValorBR, numeroParaMoedaInput } from '@/lib/masks'
+import { validarDocumentoFiscal } from '@/lib/masks'
 
 // Chaves de persistência dos filtros no navegador
 const LS_FILTRO_CONTA_FIN = 'ccmf_filtro_conta_financeiro'
@@ -267,7 +270,7 @@ export default function ConfiguracoesPage() {
       await FinanceiroService.createFinanceiro({
         nome: finNome.trim(),
         tipo: finTipo,
-        cpf_cnpj: finCpfCnpj.trim() || null,
+        cpf_cnpj: finCpfCnpj.replace(/\D/g, '') || null,
         socios: finSocios.trim() || null,
         regime_tributario: finTipo === 'PJ' ? finRegime : null,
         cor: finCor,
@@ -977,11 +980,9 @@ export default function ConfiguracoesPage() {
 
                   <div>
                     <Label className="text-xs text-gray-400">Saldo Inicial (R$)</Label>
-                    <Input
-                      type="number"
-                      step="0.01"
+                    <InputValor
                       value={ctaSaldoInicial}
-                      onChange={(e) => setCtaSaldoInicial(e.target.value)}
+                      onValueChange={setCtaSaldoInicial}
                       className="bg-[#0B0F14] border-[#232B36] text-white h-9 mt-1"
                     />
                   </div>

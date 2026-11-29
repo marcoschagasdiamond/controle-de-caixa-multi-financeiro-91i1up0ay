@@ -29,6 +29,7 @@ import {
   exportarRecebiveisConsolidadoCSV,
   removerAcentos,
 } from '@/lib/csvRecebiveis'
+import { parseValorBR, numeroParaMoedaInput } from '@/lib/masks'
 import {
   Inbox,
   PlusCircle,
@@ -189,7 +190,7 @@ export function RecebiveisSemData({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [editarRecebivelId, editarOcorrenciaId, recebiveis, ocorrenciasCarregadas, loading])
 
-  const valorNum = parseFloat(valorTotal.replace(',', '.'))
+  const valorNum = parseValorBR(valorTotal)
   const nParcelasCadastro = numParcelas ? parseInt(numParcelas, 10) : 0
   const valorParcelaCadastro =
     nParcelasCadastro > 1 && !isNaN(valorNum) ? valorNum / nParcelasCadastro : valorNum
@@ -215,7 +216,7 @@ export function RecebiveisSemData({
     setEditandoId(r.id)
     setSelectedFinId(r.financeiro_id)
     setDescricao(r.descricao)
-    setValorTotal(String(r.valor_total))
+    setValorTotal(numeroParaMoedaInput(r.valor_total))
     setNumParcelas(r.total_parcelas ? String(r.total_parcelas) : '')
     setContratante(r.contratante || '')
     setStatusGatilho(r.status_gatilho)
@@ -251,7 +252,7 @@ export function RecebiveisSemData({
       setFormError('Informe a descrição do contrato/recebível.')
       return
     }
-    const v = parseFloat(valorTotal.replace(',', '.'))
+    const v = parseValorBR(valorTotal)
     if (isNaN(v) || v <= 0) {
       setFormError('Informe um valor total positivo (ex.: 150000,00).')
       return
@@ -662,12 +663,11 @@ export function RecebiveisSemData({
                   <Label htmlFor="rec-valor" className="text-xs text-gray-300 font-semibold">
                     Valor total (R$) <span aria-hidden="true">*</span>
                   </Label>
-                  <Input
+                  <InputValor
                     id="rec-valor"
                     name="valor"
                     value={valorTotal}
-                    onChange={(e) => setValorTotal(e.target.value)}
-                    inputMode="decimal"
+                    onValueChange={setValorTotal}
                     placeholder="0,00"
                     className="bg-[#0B0F14] border-[#232B36] text-white"
                     required
@@ -677,12 +677,11 @@ export function RecebiveisSemData({
                   <Label htmlFor="rec-parcelas" className="text-xs text-gray-300 font-semibold">
                     Nº de parcelas (opcional)
                   </Label>
-                  <Input
+                  <InputDigitos
                     id="rec-parcelas"
                     name="parcelas"
                     value={numParcelas}
-                    onChange={(e) => setNumParcelas(e.target.value)}
-                    inputMode="numeric"
+                    onValueChange={setNumParcelas}
                     placeholder="Vazio = pagamento único"
                     className="bg-[#0B0F14] border-[#232B36] text-white"
                   />
@@ -775,12 +774,11 @@ export function RecebiveisSemData({
                   <Label htmlFor="rec-meses" className="text-xs text-gray-300 font-semibold">
                     Repetir mensalmente por (vezes)
                   </Label>
-                  <Input
+                  <InputDigitos
                     id="rec-meses"
                     name="recorrencia_meses"
                     value={recorrenciaMeses}
-                    onChange={(e) => setRecorrenciaMeses(e.target.value)}
-                    inputMode="numeric"
+                    onValueChange={setRecorrenciaMeses}
                     placeholder="Ex.: 12 — vazio = não repetir"
                     className="bg-[#0B0F14] border-[#232B36] text-white"
                   />
@@ -799,13 +797,12 @@ export function RecebiveisSemData({
                   <Label htmlFor="rec-prevista" className="text-xs text-gray-300 font-semibold">
                     Data prevista da 1ª ocorrência (opcional)
                   </Label>
-                  <Input
+                  <InputData
                     id="rec-prevista"
                     name="data_prevista"
-                    type="date"
                     value={dataPrevista}
-                    onChange={(e) => setDataPrevista(e.target.value)}
-                    className="bg-[#0B0F14] border-[#232B36] text-white [color-scheme:dark]"
+                    onValueChange={setDataPrevista}
+                    className="bg-[#0B0F14] border-[#232B36] text-white"
                   />
                   <p className="text-[11px] text-gray-500">
                     Informada: entra nos Alertas de vencimento do Painel.
@@ -899,11 +896,10 @@ export function RecebiveisSemData({
               <Label htmlFor="filtro-rec-vmin" className="text-[11px] text-gray-400 font-semibold">
                 Valor mínimo (R$)
               </Label>
-              <Input
+              <InputValor
                 id="filtro-rec-vmin"
                 value={filtroValorMin}
-                onChange={(e) => setFiltroValorMin(e.target.value)}
-                inputMode="decimal"
+                onValueChange={setFiltroValorMin}
                 placeholder="0,00"
                 className="h-9 bg-[#0B0F14] border-[#232B36] text-white"
                 autoComplete="off"
@@ -913,11 +909,10 @@ export function RecebiveisSemData({
               <Label htmlFor="filtro-rec-vmax" className="text-[11px] text-gray-400 font-semibold">
                 Valor máximo (R$)
               </Label>
-              <Input
+              <InputValor
                 id="filtro-rec-vmax"
                 value={filtroValorMax}
-                onChange={(e) => setFiltroValorMax(e.target.value)}
-                inputMode="decimal"
+                onValueChange={setFiltroValorMax}
                 placeholder="∞"
                 className="h-9 bg-[#0B0F14] border-[#232B36] text-white"
                 autoComplete="off"
@@ -927,24 +922,22 @@ export function RecebiveisSemData({
               <Label htmlFor="filtro-rec-de" className="text-[11px] text-gray-400 font-semibold">
                 Previsto de
               </Label>
-              <Input
+              <InputData
                 id="filtro-rec-de"
-                type="date"
                 value={filtroDataDe}
-                onChange={(e) => setFiltroDataDe(e.target.value)}
-                className="h-9 bg-[#0B0F14] border-[#232B36] text-white [color-scheme:dark]"
+                onValueChange={setFiltroDataDe}
+                className="h-9 bg-[#0B0F14] border-[#232B36] text-white"
               />
             </div>
             <div className="space-y-1">
               <Label htmlFor="filtro-rec-ate" className="text-[11px] text-gray-400 font-semibold">
                 Previsto até
               </Label>
-              <Input
+              <InputData
                 id="filtro-rec-ate"
-                type="date"
                 value={filtroDataAte}
-                onChange={(e) => setFiltroDataAte(e.target.value)}
-                className="h-9 bg-[#0B0F14] border-[#232B36] text-white [color-scheme:dark]"
+                onValueChange={setFiltroDataAte}
+                className="h-9 bg-[#0B0F14] border-[#232B36] text-white"
               />
             </div>
           </div>

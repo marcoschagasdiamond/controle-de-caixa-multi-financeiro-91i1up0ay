@@ -5,6 +5,7 @@ import { PlanoConta, RecebivelSemData } from '@/types/financeiro'
 import { formatCurrency } from '@/lib/formatters'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { InputData, InputDigitos } from '@/components/MaskedInputs'
 import { Label } from '@/components/ui/label'
 import {
   Dialog,
@@ -210,11 +211,10 @@ export function DialogoConverterRecebivel({
             <Label htmlFor="conv-data" className="text-xs text-gray-300 font-semibold">
               Data do recebimento / 1ª parcela *
             </Label>
-            <Input
+            <InputData
               id="conv-data"
-              type="date"
               value={convData}
-              onChange={(e) => setConvData(e.target.value)}
+              onValueChange={setConvData}
               className="bg-[#0B0F14] border-[#232B36] text-white"
               required
             />
@@ -225,11 +225,10 @@ export function DialogoConverterRecebivel({
               <Label htmlFor="conv-parcelas" className="text-xs text-gray-300 font-semibold">
                 Nº de parcelas
               </Label>
-              <Input
+              <InputDigitos
                 id="conv-parcelas"
                 value={convParcelas}
-                onChange={(e) => setConvParcelas(e.target.value)}
-                inputMode="numeric"
+                onValueChange={setConvParcelas}
                 placeholder="Vazio = pagamento único"
                 className="bg-[#0B0F14] border-[#232B36] text-white"
               />
