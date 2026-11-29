@@ -519,7 +519,7 @@ export function AbaOrganizacao() {
                                 Promover a admin
                               </Button>
                             )}
-                            {u.user_id !== user?.id && (
+                            {u.user_id !== user?.id && u.user_id !== organizacao.criada_por && (
                               <Button
                                 type="button"
                                 variant="outline"
