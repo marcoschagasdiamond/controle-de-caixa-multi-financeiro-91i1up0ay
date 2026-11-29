@@ -65,12 +65,7 @@ export const vendaDoBem = (
   dataVenda: string,
   valorVenda: number,
 ): ResultadoVenda => {
-  const dep = calcularDepreciacao(
-    Number(bem.valor_aquisicao) || 0,
-    Number(bem.taxa_depreciacao_anual) || 0,
-    bem.data_aquisicao,
-    dataVenda || undefined,
-  )
+  const dep = depreciacaoDoBem(bem, dataVenda || undefined)
   const contabil = dep.valorContabil
   return { valorVenda, contabilNaData: contabil, ganho: valorVenda - contabil }
 }

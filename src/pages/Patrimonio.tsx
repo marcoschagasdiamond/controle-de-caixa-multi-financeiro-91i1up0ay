@@ -13,6 +13,9 @@ import { useAcessoFinanceiros } from '@/hooks/use-acesso-financeiros'
 import { useAuth } from '@/hooks/use-auth'
 
 import { PatrimonioService } from '@/services/patrimonio'
+import DialogoVenderBem from '@/components/DialogoVenderBem'
+import { FinanceiroService } from '@/services/financeiro'
+import type { ContaBancaria } from '@/types/financeiro'
 import {
   depreciacaoDoBem,
   rotuloTipoBem,
@@ -74,6 +77,7 @@ import {
   Search,
   Pencil,
   Trash2,
+  Banknote,
   Printer,
   Download,
   Loader2,
@@ -168,6 +172,10 @@ export default function PatrimonioPage() {
   const [excluir, setExcluir] = useState<PatrimonioBem | null>(null)
   const [excluindo, setExcluindo] = useState(false)
 
+  // Venda (etapa 2)
+  const [vender, setVender] = useState<PatrimonioBem | null>(null)
+  const [contas, setContas] = useState<ContaBancaria[]>([])
+
   useEffect(() => {
     if (!user) return
     setCarregando(true)
@@ -181,7 +189,24 @@ export default function PatrimonioPage() {
         }),
       )
       .finally(() => setCarregando(false))
+    // Contas bancárias (para a conta de destino do dinheiro na venda)
+    FinanceiroService.getContas()
+      .then(setContas)
+      .catch(() => setContas([]))
   }, [user])
+
+  // Bem vendido: atualiza/insere na lista (troca pode ser novo bem) e sai dos ativos
+  const handleVendido = (bemAtualizado: PatrimonioBem, trocaBem: PatrimonioBem | null) => {
+    setBens((bs) => {
+      const existe = bs.some((b) => b.id === bemAtualizado.id)
+      const novaLista = existe
+        ? bs.map((b) => (b.id === bemAtualizado.id ? bemAtualizado : b))
+        : [bemAtualizado, ...bs]
+      if (!trocaBem) return novaLista
+      return novaLista.some((b) => b.id === trocaBem.id) ? novaLista : [trocaBem, ...novaLista]
+    })
+    setVender(null)
+  }
 
   const filtrados = useMemo(() => {
     const termos = busca.trim()
@@ -335,6 +360,9 @@ export default function PatrimonioPage() {
       setExcluindo(false)
     }
   }
+
+  // Bem original (com campos de venda) da ficha em edição — para o histórico
+  const bemEmEdicao = editandoId ? bens.find((b) => b.id === editandoId) || null : null
 
   const handleCSV = () => {
     const linhas = filtrados.map((b) => {
@@ -644,6 +672,18 @@ export default function PatrimonioPage() {
                                 >
                                   <Pencil className="w-4 h-4" />
                                 </Button>
+                                {b.status === 'ativo' && (
+                                  <Button
+                                    variant="ghost"
+                                    size="sm"
+                                    onClick={() => setVender(b)}
+                                    aria-label={`Vender ${b.nome}`}
+                                    title="Vender bem"
+                                    className="text-gray-400 hover:text-[#00D68F] cursor-pointer"
+                                  >
+                                    <Banknote className="w-4 h-4" />
+                                  </Button>
+                                )}
                                 <Button
                                   variant="ghost"
                                   size="sm"
@@ -688,6 +728,18 @@ export default function PatrimonioPage() {
           </TabsContent>
         </Tabs>
 
+        {/* Diálogo de venda (etapa 2 — baixa automática com lançamentos) */}
+        {vender && (
+          <DialogoVenderBem
+            bem={vender}
+            open={!!vender}
+            onOpenChange={(o) => !o && setVender(null)}
+            financeiros={financeiros}
+            contas={contas}
+            onVendido={handleVendido}
+          />
+        )}
+
         {/* Ficha do bem */}
         <Dialog open={aberta} onOpenChange={setAberta}>
           <DialogContent className="bg-[#141A22] border-[#2A3441] text-white max-w-2xl max-h-[90dvh] overflow-y-auto">
@@ -698,6 +750,56 @@ export default function PatrimonioPage() {
                 calculada automaticamente pela taxa anual.
               </DialogDescription>
             </DialogHeader>
+            {/* História do bem vendido (etapa 2): compra → venda → resultado */}
+            {bemEmEdicao?.status === 'vendido' && (
+              <div className="rounded-lg border border-[#2A3441] bg-[#0B0F14] p-3 text-sm space-y-1">
+                <p className="text-xs font-semibold text-gray-300 uppercase tracking-wider mb-2">
+                  Histórico do bem
+                </p>
+                <div className="flex justify-between">
+                  <span className="text-gray-400">
+                    Comprado em {formatDateBR(bemEmEdicao.data_aquisicao)}
+                  </span>
+                  <span className="text-gray-200 font-mono">
+                    {formatCurrency(Number(bemEmEdicao.valor_aquisicao) || 0)}
+                  </span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-gray-400">
+                    Vendido em {bemEmEdicao.data_venda ? formatDateBR(bemEmEdicao.data_venda) : '—'}
+                  </span>
+                  <span className="text-gray-200 font-mono">
+                    {formatCurrency(Number(bemEmEdicao.valor_venda) || 0)}
+                  </span>
+                </div>
+                {(Number(bemEmEdicao.valor_venda_troca) || 0) > 0 && (
+                  <div className="flex justify-between">
+                    <span className="text-gray-500">
+                      {bemEmEdicao.troca_descricao
+                        ? `Recebido em troca: ${bemEmEdicao.troca_descricao}`
+                        : 'Recebido em produto/troca'}
+                    </span>
+                    <span className="text-gray-300 font-mono">
+                      {formatCurrency(Number(bemEmEdicao.valor_venda_troca) || 0)}
+                    </span>
+                  </div>
+                )}
+                <div className="flex justify-between border-t border-[#232B36] pt-1">
+                  <span className="text-gray-300 font-medium">Resultado da venda</span>
+                  {(Number(bemEmEdicao.resultado_venda) || 0) > 0 ? (
+                    <span className="text-[#00D68F] font-mono font-semibold">
+                      GANHO {formatCurrency(Number(bemEmEdicao.resultado_venda) || 0)}
+                    </span>
+                  ) : (Number(bemEmEdicao.resultado_venda) || 0) < 0 ? (
+                    <span className="text-[#FF5C5C] font-mono font-semibold">
+                      PERDA {formatCurrency(Math.abs(Number(bemEmEdicao.resultado_venda) || 0))}
+                    </span>
+                  ) : (
+                    <span className="text-gray-400 font-mono">SEM GANHO/PERDA</span>
+                  )}
+                </div>
+              </div>
+            )}
             <form
               className="grid grid-cols-1 md:grid-cols-2 gap-3"
               onSubmit={(e) => {

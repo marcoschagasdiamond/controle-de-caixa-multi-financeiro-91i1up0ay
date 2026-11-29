@@ -14,6 +14,8 @@ import type { PatrimonioBem, Financeiro } from '@/types/financeiro'
 import { Card } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
+import { Switch } from '@/components/ui/switch'
+import { Badge } from '@/components/ui/badge'
 import {
   Select,
   SelectContent,
@@ -27,6 +29,7 @@ import { Landmark, Printer, Download } from 'lucide-react'
 export interface FiltroBalanco {
   financeiroId: string // '' = todos (consolidado)
   dataCorte: string // '' = sem recorte; bens adquiridos até a data
+  incluirVendidos: boolean // false (padrão): somente bens ativos
 }
 
 interface GrupoBalanco {
@@ -35,22 +38,34 @@ interface GrupoBalanco {
   depreciacao: number
   contabil: number
   qtd: number
+  qtdVendidos: number
 }
 
-const agrupar = (bens: PatrimonioBem[], dataCorte: string): GrupoBalanco[] => {
-  const filtrados = dataCorte ? bens.filter((b) => b.data_aquisicao <= dataCorte) : bens
+const agrupar = (
+  bens: PatrimonioBem[],
+  dataCorte: string,
+  incluirVendidos: boolean,
+): GrupoBalanco[] => {
+  let escopo = incluirVendidos ? bens : bens.filter((b) => b.status === 'ativo')
+  if (dataCorte) escopo = escopo.filter((b) => b.data_aquisicao <= dataCorte)
   return TIPOS_BEM.map((tipo) => {
-    const doTipo = filtrados.filter((b) => b.tipo === tipo)
+    const doTipo = escopo.filter((b) => b.tipo === tipo)
     let aquisicao = 0
     let depreciacao = 0
     let contabil = 0
+    let qtdVendidos = 0
     for (const b of doTipo) {
-      const dep = depreciacaoDoBem(b, dataCorte || undefined)
+      // Vendidos depreciam apenas ATÉ a data da venda (não até hoje).
+      const dep = depreciacaoDoBem(
+        b,
+        b.status === 'vendido' ? b.data_venda || dataCorte || undefined : dataCorte || undefined,
+      )
       aquisicao += Number(b.valor_aquisicao) || 0
       depreciacao += dep.depreciaoAcumulada
       contabil += dep.valorContabil
+      if (b.status === 'vendido') qtdVendidos += 1
     }
-    return { tipo, aquisicao, depreciacao, contabil, qtd: doTipo.length }
+    return { tipo, aquisicao, depreciacao, contabil, qtd: doTipo.length, qtdVendidos }
   }).filter((g) => g.qtd > 0)
 }
 
@@ -63,6 +78,7 @@ export default function PatrimonioBalanco({
 }) {
   const [financeiroId, setFinanceiroId] = useState<string>('todos')
   const [dataCorte, setDataCorte] = useState<string>('')
+  const [incluirVendidos, setIncluirVendidos] = useState<boolean>(false)
 
   const nomeFinanceiro = (id: string) => financeiros.find((f) => f.id === id)?.nome || '-'
 
@@ -71,7 +87,10 @@ export default function PatrimonioBalanco({
     [bens, financeiroId],
   )
 
-  const grupos = useMemo(() => agrupar(escopo, dataCorte), [escopo, dataCorte])
+  const grupos = useMemo(
+    () => agrupar(escopo, dataCorte, incluirVendidos),
+    [escopo, dataCorte, incluirVendidos],
+  )
 
   const totais = useMemo(
     () =>
@@ -224,6 +243,23 @@ export default function PatrimonioBalanco({
               className="bg-[#0B0F14] border-[#2A3441] text-white w-[190px] focus-visible:ring-[#00D68F]/25"
             />
           </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="balanco-vendidos" className="text-xs text-gray-400 cursor-pointer">
+              Incluir vendidos
+            </Label>
+            <div className="flex items-center gap-2 h-[38px]">
+              <Switch
+                id="balanco-vendidos"
+                checked={incluirVendidos}
+                onCheckedChange={setIncluirVendidos}
+              />
+              {incluirVendidos && (
+                <Badge className="bg-[#FFD166]/15 text-[#FFD166] border border-[#FFD166]/30 text-xs">
+                  inclui vendidos
+                </Badge>
+              )}
+            </div>
+          </div>
           <div className="flex gap-2 ml-auto">
             <Button
               variant="outline"
@@ -271,7 +307,14 @@ export default function PatrimonioBalanco({
               )}
               {grupos.map((g) => (
                 <tr key={g.tipo} className="border-b border-[#232B36]/60 hover:bg-[#1A222D]/40">
-                  <td className="px-4 py-2.5 text-white font-medium">{rotuloTipoBem(g.tipo)}</td>
+                  <td className="px-4 py-2.5 text-white font-medium">
+                    {rotuloTipoBem(g.tipo)}
+                    {g.qtdVendidos > 0 && (
+                      <span className="ml-2 text-[11px] font-normal text-[#FFD166]">
+                        ({g.qtdVendidos} vendido{g.qtdVendidos > 1 ? 's' : ''})
+                      </span>
+                    )}
+                  </td>
                   <td className="px-4 py-2.5 text-right text-gray-300">{g.qtd}</td>
                   <td className="px-4 py-2.5 text-right text-gray-200">
                     {formatCurrency(g.aquisicao)}
