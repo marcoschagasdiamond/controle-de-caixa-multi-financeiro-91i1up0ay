@@ -40,6 +40,7 @@ import {
   AlertTriangle,
 } from 'lucide-react'
 import { useAcessoFinanceiros } from '@/hooks/use-acesso-financeiros'
+import { useRevalidacaoPeriodica } from '@/hooks/use-revalidacao-periodica'
 
 const MESES_PT = [
   'janeiro',
@@ -165,17 +166,8 @@ export default function Index() {
 
   // PAINEL SOMENTE LEITURA: o status pago/recebido muda em Lançamentos — ao voltar
   // para o Painel (aba/foco), recarrega do banco para refletir a mudança na hora.
-  useEffect(() => {
-    const revalidar = () => {
-      if (document.visibilityState === 'visible') carregarPainel()
-    }
-    window.addEventListener('focus', revalidar)
-    document.addEventListener('visibilitychange', revalidar)
-    return () => {
-      window.removeEventListener('focus', revalidar)
-      document.removeEventListener('visibilitychange', revalidar)
-    }
-  }, [])
+  // Também recarrega a cada 45s com a aba visível (sem depender de foco).
+  useRevalidacaoPeriodica(carregarPainel)
 
   // Se o sistema estiver vazio (nenhum financeiro), redireciona/convida para o onboarding
   const isEmpty = !loading && financeiros.length === 0

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useRef } from 'react'
+import React, { useState, useEffect, useMemo } from 'react'
 import { FinanceiroService } from '@/services/financeiro'
 import {
   Financeiro,
@@ -29,6 +29,7 @@ import {
 } from 'lucide-react'
 import { useToast } from '@/hooks/use-toast'
 import { useAcessoFinanceiros } from '@/hooks/use-acesso-financeiros'
+import { useRevalidacaoPeriodica } from '@/hooks/use-revalidacao-periodica'
 import { Wand2 } from 'lucide-react'
 import { calcularSugestaoOrcado, MESES_HISTORICO_SUGESTAO } from '@/lib/budgetSugestao'
 import {
@@ -111,25 +112,16 @@ export default function BudgetPage() {
   // REVALIDAÇÃO MULTIUSUÁRIO (mesmo padrão do Painel/Lançamentos): ao voltar o foco
   // para a janela (ou trocar de aba e voltar), recarrega os dados do banco. Throttle
   // de 15s evita martelar o banco a cada foco; nunca roda com salvamento em curso.
-  const ultimaCargaRef = useRef(Date.now())
-  useEffect(() => {
-    const revalidar = () => {
-      if (document.visibilityState !== 'visible') return
-      if (savingCell || loading || editingPlanoId) return
-      const agora = Date.now()
-      if (agora - ultimaCargaRef.current < 15000) return
-      ultimaCargaRef.current = agora
+  // Também roda a cada 45s com a aba visível (sem depender de foco).
+  useRevalidacaoPeriodica(
+    () => {
       carregarDadosIniciais()
       if (selectedFinId && selectedMes) carregarBudgets()
-    }
-    window.addEventListener('focus', revalidar)
-    document.addEventListener('visibilitychange', revalidar)
-    return () => {
-      window.removeEventListener('focus', revalidar)
-      document.removeEventListener('visibilitychange', revalidar)
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
+    },
+    {
+      podeExecutar: () => !savingCell && !loading && !editingPlanoId,
+    },
+  )
 
   // Carregar Budgets do Financeiro e Mês selecionados
   const carregarBudgets = async () => {

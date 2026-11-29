@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useRef } from 'react'
+import React, { useState, useEffect, useMemo } from 'react'
 import { FinanceiroService } from '@/services/financeiro'
 import { Financeiro, ContaBancaria, Mutuo } from '@/types/financeiro'
 import { formatCurrency, formatDateBR, getTodayISODate } from '@/lib/formatters'
@@ -26,6 +26,7 @@ import {
   Download,
 } from 'lucide-react'
 import { useToast } from '@/hooks/use-toast'
+import { useRevalidacaoPeriodica } from '@/hooks/use-revalidacao-periodica'
 
 export default function MutuosPage() {
   const { toast } = useToast()
@@ -79,24 +80,8 @@ export default function MutuosPage() {
   // REVALIDAÇÃO MULTIUSUÁRIO (mesmo padrão do Painel/Lançamentos): ao voltar o foco
   // para a janela (ou trocar de aba e voltar), recarrega os dados do banco. Throttle
   // de 15s evita martelar o banco a cada foco; nunca roda com salvamento em curso.
-  const ultimaCargaRef = useRef(Date.now())
-  useEffect(() => {
-    const revalidar = () => {
-      if (document.visibilityState !== 'visible') return
-      if (loading || saving) return
-      const agora = Date.now()
-      if (agora - ultimaCargaRef.current < 15000) return
-      ultimaCargaRef.current = agora
-      carregarDados()
-    }
-    window.addEventListener('focus', revalidar)
-    document.addEventListener('visibilitychange', revalidar)
-    return () => {
-      window.removeEventListener('focus', revalidar)
-      document.removeEventListener('visibilitychange', revalidar)
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
+  // Também roda a cada 45s com a aba visível (sem depender de foco).
+  useRevalidacaoPeriodica(carregarDados, { podeExecutar: () => !loading && !saving })
 
   // Contas da Origem (apenas do financeiro de origem)
   const contasOrigem = useMemo(() => {

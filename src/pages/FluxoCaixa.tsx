@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useRef } from 'react'
+import React, { useState, useEffect, useMemo } from 'react'
 import { FinanceiroService } from '@/services/financeiro'
 import {
   Financeiro,
@@ -27,6 +27,7 @@ import {
   Printer,
 } from 'lucide-react'
 import { useAcessoFinanceiros } from '@/hooks/use-acesso-financeiros'
+import { useRevalidacaoPeriodica } from '@/hooks/use-revalidacao-periodica'
 import {
   ResponsiveContainer,
   ComposedChart,
@@ -95,25 +96,8 @@ export default function FluxoCaixaPage() {
 
   // REVALIDAÇÃO MULTIUSUÁRIO (mesmo padrão do Painel/Lançamentos): ao voltar o foco
   // para a janela (ou trocar de aba e voltar), recarrega os dados do banco. Throttle
-  // de 15s evita martelar o banco a cada foco.
-  const ultimaCargaRef = useRef(Date.now())
-  useEffect(() => {
-    const revalidar = () => {
-      if (document.visibilityState !== 'visible') return
-      if (loading) return
-      const agora = Date.now()
-      if (agora - ultimaCargaRef.current < 15000) return
-      ultimaCargaRef.current = agora
-      carregarDados()
-    }
-    window.addEventListener('focus', revalidar)
-    document.addEventListener('visibilitychange', revalidar)
-    return () => {
-      window.removeEventListener('focus', revalidar)
-      document.removeEventListener('visibilitychange', revalidar)
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
+  // de 15s evita martelar o banco; também roda a cada 45s com a aba visível.
+  useRevalidacaoPeriodica(carregarDados, { podeExecutar: () => !loading })
 
   // CÁLCULO DO FLUXO DE CAIXA DIÁRIO
   // Inclui saldo atual realizado inicial + lançamentos futuros previstos + contas fixas ainda não geradas

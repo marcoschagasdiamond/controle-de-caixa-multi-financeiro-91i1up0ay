@@ -42,6 +42,7 @@ import {
   Loader2,
 } from 'lucide-react'
 import { useToast } from '@/hooks/use-toast'
+import { useRevalidacaoPeriodica } from '@/hooks/use-revalidacao-periodica'
 
 export default function ConciliacaoPage() {
   const { toast } = useToast()
@@ -117,25 +118,16 @@ export default function ConciliacaoPage() {
   // REVALIDAÇÃO MULTIUSUÁRIO (mesmo padrão do Painel/Lançamentos): ao voltar o foco
   // para a janela (ou trocar de aba e voltar), recarrega os dados do banco. Throttle
   // de 15s evita martelar o banco a cada foco; conciliando/salvando regra, pula.
-  const ultimaCargaRef = useRef(Date.now())
-  useEffect(() => {
-    const revalidar = () => {
-      if (document.visibilityState !== 'visible') return
-      if (loading || importing) return
-      const agora = Date.now()
-      if (agora - ultimaCargaRef.current < 15000) return
-      ultimaCargaRef.current = agora
+  // Também roda a cada 45s com a aba visível (sem depender de foco).
+  useRevalidacaoPeriodica(
+    () => {
       carregarDados()
       if (selectedFinId && selectedContaId) carregarItensDaConta()
-    }
-    window.addEventListener('focus', revalidar)
-    document.addEventListener('visibilitychange', revalidar)
-    return () => {
-      window.removeEventListener('focus', revalidar)
-      document.removeEventListener('visibilitychange', revalidar)
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
+    },
+    {
+      podeExecutar: () => !loading && !importing,
+    },
+  )
 
   // Contas do Financeiro Selecionado
   const contasDoFin = useMemo(() => {

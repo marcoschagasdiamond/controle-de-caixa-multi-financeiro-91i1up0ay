@@ -129,6 +129,7 @@ import {
 } from '@/lib/relatorioBusca'
 import { useAcessoFinanceiros } from '@/hooks/use-acesso-financeiros'
 import { useAuth } from '@/hooks/use-auth'
+import { useRevalidacaoPeriodica } from '@/hooks/use-revalidacao-periodica'
 import { dataUltimaParcela, mesPorExtenso } from '@/lib/recorrentes'
 import CelulaEditavelLancamento from '@/components/CelulaEditavelLancamento'
 import TabelaAnualRecorrentes from '@/components/TabelaAnualRecorrentes'
@@ -225,8 +226,9 @@ export default function LancamentosPage() {
   const [formError, setFormError] = useState<string | null>(null)
   const [erroContraparte, setErroContraparte] = useState<string | null>(null)
 
-  // Throttle da revalidação por foco/visibilidade (multiusuário): marca quando o
+  // Throttle da revalidação (foco/visibilidade/45s — multiusuário): marca quando o
   // usuário criou/editou algo localmente; evita recarregar por cima do estado atual.
+  const ultimaCargaRef = useRef(Date.now())
   const ultimaAlteracaoLocalRef = useRef(0)
   const marcarAlteracaoLocal = useCallback(() => {
     ultimaAlteracaoLocalRef.current = Date.now()
@@ -438,33 +440,16 @@ export default function LancamentosPage() {
 
   // REVALIDAÇÃO MULTIUSUÁRIO (idêntica ao Painel/Index): quando outro usuário (ex.: membro da equipe) cadastra
   // lançamentos com esta tela aberta, a lista e os saldos ficam velhos até um F5.
-  // Ao voltar o foco para a janela (ou trocar de aba e voltar), recarrega do banco.
+  // Recarrega ao voltar o foco/aba E a cada 45s com a aba visível (sem depender de foco).
   // carregarDados só toca estados de DADOS (contas, planos, lançamentos, recorrentes) —
   // não zera nenhum campo do formulário em edição (editandoId/editandoRecorrenteId
-  // permanecem intactos). Throttle de 15s evita martelar o banco a cada foco.
-  const ultimaCargaRef = useRef(Date.now())
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  useEffect(() => {
-    const revalidar = () => {
-      if (document.visibilityState !== 'visible') return
-      if (saving || loading) return
-      const agora = Date.now()
-      if (agora - ultimaCargaRef.current < 15000) return
-      // Se o próprio usuário alterou algo há menos de 30s, o estado local é
-      // mais novo que o banco — revalidar de qualquer forma seria pisar nele.
-      if (agora - ultimaAlteracaoLocalRef.current < 30000) return
-      ultimaCargaRef.current = agora
-      carregarDados()
-    }
-    ultimaCargaRef.current = Date.now()
-    window.addEventListener('focus', revalidar)
-    document.addEventListener('visibilitychange', revalidar)
-    return () => {
-      window.removeEventListener('focus', revalidar)
-      document.removeEventListener('visibilitychange', revalidar)
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
+  // permanecem intactos). Throttle de 15s evita martelar o banco; bloqueio de 30s
+  // após alteração local (marcarAlteracaoLocal) evita pisar no estado do usuário.
+  useRevalidacaoPeriodica(carregarDados, {
+    podeExecutar: () => !saving && !loading && !editandoId && !editandoRecorrenteId,
+    ultimaCargaRef,
+    ultimaAlteracaoLocalRef,
+  })
 
   // SEGREGAÇÃO PATRIMONIAL: as contas mostram SOMENTE as do financeiro selecionado.
   // O plano de contas é GLOBAL: todas as categorias aparecem, independente do financeiro.
