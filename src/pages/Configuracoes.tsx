@@ -114,6 +114,9 @@ export default function ConfiguracoesPage() {
   const [ctaTipo, setCtaTipo] = useState('Corrente')
   const [ctaPix, setCtaPix] = useState('')
   const [ctaSaldoInicial, setCtaSaldoInicial] = useState('0')
+  // Limite de alerta de saldo baixo (opcional; vazio = sem alerta). Mantido como
+  // string mascarada R$ — InputValor não usa parseFloat no formato BR.
+  const [ctaLimiteAlerta, setCtaLimiteAlerta] = useState('')
   const [savingCta, setSavingCta] = useState(false)
   const [editingContaId, setEditingContaId] = useState<string | null>(null)
 
@@ -347,6 +350,7 @@ export default function ConfiguracoesPage() {
     setCtaConta('')
     setCtaPix('')
     setCtaSaldoInicial('0')
+    setCtaLimiteAlerta('')
   }
 
   const iniciarEdicaoConta = (c: ContaBancaria) => {
@@ -358,6 +362,8 @@ export default function ConfiguracoesPage() {
     setCtaTipo(c.tipo)
     setCtaPix(c.pix || '')
     setCtaSaldoInicial(numeroParaMoedaInput(c.saldo_inicial ?? 0))
+    // NULL = sem limite (campo vazio); valor existente volta mascarado
+    setCtaLimiteAlerta(c.limite_alerta != null ? numeroParaMoedaInput(Number(c.limite_alerta)) : '')
   }
 
   const handleSalvarConta = async (e: React.FormEvent) => {
@@ -374,6 +380,7 @@ export default function ConfiguracoesPage() {
           tipo: ctaTipo,
           pix: ctaPix.trim() || null,
           saldo_inicial: numeroDe(ctaSaldoInicial),
+          limite_alerta: ctaLimiteAlerta.trim() ? numeroDe(ctaLimiteAlerta) : null,
         })
         toast({ title: 'Conta bancária atualizada com sucesso!' })
       } else {
@@ -385,6 +392,7 @@ export default function ConfiguracoesPage() {
           tipo: ctaTipo,
           pix: ctaPix.trim() || null,
           saldo_inicial: numeroDe(ctaSaldoInicial),
+          limite_alerta: ctaLimiteAlerta.trim() ? numeroDe(ctaLimiteAlerta) : null,
           ativo: true,
         })
         toast({ title: 'Conta bancária cadastrada com segregação!' })
@@ -1000,6 +1008,20 @@ export default function ConfiguracoesPage() {
                       onValueChange={setCtaSaldoInicial}
                       className="bg-[#0B0F14] border-[#232B36] text-white h-9 mt-1"
                     />
+                  </div>
+
+                  <div>
+                    <Label className="text-xs text-gray-400">Limite de Alerta de Saldo (R$)</Label>
+                    <InputValor
+                      value={ctaLimiteAlerta}
+                      onValueChange={setCtaLimiteAlerta}
+                      placeholder="Deixe vazio para não alertar"
+                      className="bg-[#0B0F14] border-[#232B36] text-white h-9 mt-1"
+                    />
+                    <p className="text-[10px] text-gray-500 mt-1">
+                      Opcional. Quando o saldo projetado dos próximos 7 dias (com contas fixas e
+                      recorrentes) cruzar este valor, o Painel e os Lançamentos avisam.
+                    </p>
                   </div>
                 </div>
 

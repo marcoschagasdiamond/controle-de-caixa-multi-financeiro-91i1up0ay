@@ -135,6 +135,7 @@ import CelulaEditavelLancamento from '@/components/CelulaEditavelLancamento'
 import TabelaAnualRecorrentes from '@/components/TabelaAnualRecorrentes'
 import TextoComDestaque from '@/components/TextoComDestaque'
 import GraficoTotaisExtrato from '@/components/GraficoTotaisExtrato'
+import { AlertaSaldoBaixo } from '@/components/AlertaSaldoBaixo'
 import { InputValor, InputData, InputDigitos } from '@/components/MaskedInputs'
 import { parseValorBR, numeroParaMoedaInput } from '@/lib/masks'
 import { RecebiveisSemData } from '@/components/RecebiveisSemData'
@@ -1317,6 +1318,18 @@ export default function LancamentosPage() {
           </Button>
         </div>
       </div>
+
+      {/* ALERTA DE SALDO BAIXO: contas com limite configurado que cruzam o limite
+          (ou zero) na janela de 7 dias, incluindo fixas e recorrentes futuras.
+          Deriva dos mesmos estados da revalidação periódica — sem carga paralela. */}
+      <AlertaSaldoBaixo
+        contas={contasDoFinanceiro}
+        lancamentos={lancamentos}
+        contasFixas={[]}
+        recorrentes={recorrentes}
+        financeiroId={selectedFinId || 'todos'}
+        destino="/lancamentos"
+      />
 
       {/* PASSO 1 — CARD FIXO (sticky): o seletor de empresa e o saldo ficam sempre
           visíveis no topo ao rolar a página. O contêiner de rolagem é o <main> do

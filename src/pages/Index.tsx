@@ -14,12 +14,15 @@ import {
 import { formatCurrency, formatDateBR, getTodayISODate } from '@/lib/formatters'
 import { CalendarClock, TrendingDown } from 'lucide-react'
 import { projetarSaldo30Dias, ocorrenciasRecorrentes } from '@/lib/projecao'
+import { JANELA_ALERTA_DIAS, projetarSaldosPorConta } from '@/lib/alertasSaldo'
 import { avisoEncerramento } from '@/lib/recorrentes'
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { AlertaContasFixas } from '@/components/AlertaContasFixas'
 import { AlertasVencimento } from '@/components/AlertasVencimento'
+import { AlertaSaldoBaixo } from '@/components/AlertaSaldoBaixo'
+import { TendenciaSaldo } from '@/components/TendenciaSaldo'
 import { ContasPendentes } from '@/components/ContasPendentes'
 import { PainelGraficos } from '@/components/PainelGraficos'
 import {
@@ -219,6 +222,22 @@ export default function Index() {
     })
   }, [contasFiltradas, lancamentosFiltrados])
 
+  // PROJEÇÃO 7 DIAS POR CONTA (fixas + recorrentes + previstos) — alimenta o
+  // saldo projetado no card da conta e os alertas de saldo baixo. Recalcula
+  // junto com a revalidação periódica (deriva dos mesmos estados).
+  const projecoesPorConta = useMemo(
+    () =>
+      projetarSaldosPorConta(
+        contasFiltradas,
+        lancamentosFiltrados,
+        contasFixas,
+        recorrentesFiltrados,
+        selectedFinId,
+        JANELA_ALERTA_DIAS,
+      ),
+    [contasFiltradas, lancamentosFiltrados, contasFixas, recorrentesFiltrados, selectedFinId],
+  )
+
   // Mês/Ano escolhido no seletor (YYYY-MM) e o imediatamente anterior
   const mesAnoSelecionado = `${anoSel}-${String(mesSel).padStart(2, '0')}`
   const mesAnoAtual = `${anoAtual}-${String(mesAtualNum).padStart(2, '0')}`
@@ -228,6 +247,21 @@ export default function Index() {
     const prev = new Date(anoSel, mesSel - 2, 1)
     return `${prev.getFullYear()}-${String(prev.getMonth() + 1).padStart(2, '0')}`
   }, [anoSel, mesSel])
+
+  // SALDO DE CADA CONTA AO FIM DO MÊS ANTERIOR (tendência dos cards de conta):
+  // saldo inicial + realizados da conta até o fim do mês anterior.
+  const saldoAnteriorPorConta = useMemo(() => {
+    const mapa: Record<string, number> = {}
+    for (const c of contasFiltradas) mapa[c.id] = Number(c.saldo_inicial)
+    for (const l of lancamentosFiltrados) {
+      if (l.status !== 'realizado') continue
+      if (l.data > `${mesAnteriorSelecionado}-31`) continue
+      if (l.conta_id && mapa[l.conta_id] !== undefined) {
+        mapa[l.conta_id] += l.tipo === 'credito' ? Number(l.valor) : -Number(l.valor)
+      }
+    }
+    return mapa
+  }, [contasFiltradas, lancamentosFiltrados, mesAnteriorSelecionado])
 
   // 2. Entradas do mês escolhido (realizados)
   const entradasDoMes = useMemo(() => {
@@ -282,6 +316,32 @@ export default function Index() {
 
   // 4. Resultado do Mês
   const resultadoDoMes = entradasDoMes - saidasDoMes
+
+  // 6. TENDÊNCIA DO SALDO vs. MÊS ANTERIOR: saldo acumulado ao fim do mês
+  // escolhido menos o acumulado ao fim do mês anterior (mesma fórmula do
+  // gráfico de evolução: saldo inicial das contas + realizados acumulados).
+  const saldoAcumuladoAte = (mesAno: string): number => {
+    let base = contasFiltradas.reduce((acc, c) => acc + Number(c.saldo_inicial), 0)
+    for (const l of lancamentosFiltrados) {
+      if (l.status !== 'realizado') continue
+      if (l.data > `${mesAno}-31`) continue
+      base += l.tipo === 'credito' ? Number(l.valor) : -Number(l.valor)
+    }
+    return base
+  }
+  const saldoFimMesSelecionado = useMemo(
+    () => saldoAcumuladoAte(mesAnoSelecionado),
+    [contasFiltradas, lancamentosFiltrados, mesAnoSelecionado],
+  )
+  const saldoFimMesAnterior = useMemo(
+    () => saldoAcumuladoAte(mesAnteriorSelecionado),
+    [contasFiltradas, lancamentosFiltrados, mesAnteriorSelecionado],
+  )
+  // Nome curto do mês anterior para a tendência ("outubro", "setembro/2025" cruzando ano)
+  const nomeMesAnteriorCurto = useMemo(() => {
+    const [a, m] = mesAnteriorSelecionado.split('-').map(Number)
+    return a === anoSel ? MESES_PT[m - 1] : `${MESES_PT[m - 1]}/${a}`
+  }, [mesAnteriorSelecionado, anoSel])
 
   // 5. Pendentes de Conciliação
   const pendentesConciliacaoCount = useMemo(() => {
@@ -616,21 +676,44 @@ export default function Index() {
         </div>
       </div>
 
+      {/* ALERTA DE SALDO BAIXO: contas com limite configurado que cruzam o limite
+          (ou zero) na janela de 7 dias, incluindo fixas e recorrentes futuras.
+          Deriva dos mesmos estados da revalidação periódica — sem carga paralela. */}
+      <AlertaSaldoBaixo
+        contas={contasFiltradas}
+        lancamentos={lancamentosFiltrados}
+        contasFixas={contasFixas}
+        recorrentes={recorrentesFiltrados}
+        financeiroId={selectedFinId}
+        destino="/lancamentos"
+      />
+
       {/* 5 CARDS DE MÉTRICAS */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-4">
         {/* Card 1: Saldo Total */}
-        <Card className="bg-[#141A22] border-[#232B36] p-4 text-white shadow-lg">
+        <Card
+          className={`bg-[#141A22] p-4 text-white shadow-lg border ${
+            saldoTotal < 0 ? 'border-[#FF5C5C]/50' : 'border-[#00D68F]/40'
+          }`}
+        >
           <div className="flex items-center justify-between">
             <span className="text-xs text-gray-400 font-semibold uppercase">Saldo em Caixa</span>
-            <DollarSign className="w-4 h-4 text-[#00D68F]" />
+            <DollarSign
+              className={`w-4 h-4 ${saldoTotal < 0 ? 'text-[#FF5C5C]' : 'text-[#00D68F]'}`}
+            />
           </div>
           <div
             className={`text-xl font-bold font-mono mt-1 ${
-              saldoTotal < 0 ? 'text-[#FF5C5C]' : 'text-white'
+              saldoTotal < 0 ? 'text-[#FF5C5C]' : 'text-[#00D68F]'
             }`}
           >
             {formatCurrency(saldoTotal)}
           </div>
+          <TendenciaSaldo
+            saldoAtual={saldoFimMesSelecionado}
+            saldoMesAnterior={saldoFimMesAnterior}
+            nomeMesAnterior={nomeMesAnteriorCurto}
+          />
           <p className="text-[10px] text-gray-500 mt-1">Disponível em contas bancárias</p>
         </Card>
 
@@ -765,29 +848,48 @@ export default function Index() {
             Saldo por conta bancária
           </h2>
           <ul className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            {saldosPorConta.map((c) => (
-              <li key={c.id}>
-                <Card className="bg-[#141A22] border-[#232B36] p-4 text-white shadow-lg h-full">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs text-gray-400 font-semibold uppercase truncate">
-                      {c.banco}
-                    </span>
-                    <DollarSign className="w-4 h-4 text-[#00D68F]" />
-                  </div>
-                  <div
-                    className={`text-xl font-bold font-mono mt-1 ${
-                      c.saldo < 0 ? 'text-[#FF5C5C]' : 'text-white'
+            {saldosPorConta.map((c) => {
+              // Tendência por conta: saldo de hoje vs. saldo acumulado ao fim do mês anterior
+              const anterior = saldoAnteriorPorConta[c.id] ?? 0
+              const proj = projecoesPorConta.find((p) => p.conta.id === c.id)
+              return (
+                <li key={c.id}>
+                  <Card
+                    className={`bg-[#141A22] p-4 text-white shadow-lg h-full border ${
+                      c.saldo < 0 ? 'border-[#FF5C5C]/50' : 'border-[#00D68F]/40'
                     }`}
                   >
-                    {formatCurrency(c.saldo)}
-                  </div>
-                  <p className="text-[10px] text-gray-500 mt-1">
-                    Conta {c.conta}
-                    {c.saldo < 0 ? ' · saldo negativo' : ''}
-                  </p>
-                </Card>
-              </li>
-            ))}
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs text-gray-400 font-semibold uppercase truncate">
+                        {c.banco}
+                      </span>
+                      <DollarSign
+                        className={`w-4 h-4 ${c.saldo < 0 ? 'text-[#FF5C5C]' : 'text-[#00D68F]'}`}
+                      />
+                    </div>
+                    <div
+                      className={`text-xl font-bold font-mono mt-1 ${
+                        c.saldo < 0 ? 'text-[#FF5C5C]' : 'text-[#00D68F]'
+                      }`}
+                    >
+                      {formatCurrency(c.saldo)}
+                    </div>
+                    <TendenciaSaldo
+                      saldoAtual={c.saldo}
+                      saldoMesAnterior={anterior}
+                      nomeMesAnterior={nomeMesAnteriorCurto}
+                    />
+                    <p className="text-[10px] text-gray-500 mt-1">
+                      Conta {c.conta}
+                      {c.saldo < 0 ? ' · saldo negativo' : ''}
+                      {proj && proj.saldoProjetado7Dias < c.saldo
+                        ? ` · projetado 7d: ${formatCurrency(proj.saldoProjetado7Dias)}`
+                        : ''}
+                    </p>
+                  </Card>
+                </li>
+              )
+            })}
           </ul>
         </section>
       )}

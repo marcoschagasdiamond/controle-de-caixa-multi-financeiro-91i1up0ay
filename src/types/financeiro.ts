@@ -21,6 +21,7 @@ export interface ContaBancaria {
   tipo: string
   pix?: string | null
   saldo_inicial: number
+  limite_alerta?: number | null
   ativo: boolean
   created_at?: string
   updated_at?: string
