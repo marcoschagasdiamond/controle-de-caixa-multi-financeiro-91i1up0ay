@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useAuth } from '@/hooks/use-auth'
 import { useToast } from '@/hooks/use-toast'
 import { supabase } from '@/lib/supabase/client'
@@ -69,6 +69,11 @@ export function AbaOrganizacao() {
     [organizacoes, selecionada],
   )
 
+  const selecionadaRef = useRef<string | null>(null)
+  useEffect(() => {
+    selecionadaRef.current = selecionada
+  }, [selecionada])
+
   const carregar = useCallback(async () => {
     if (!user) return
     setCarregando(true)
@@ -76,7 +81,7 @@ export function AbaOrganizacao() {
       const orgs = await FinanceiroOrganizacaoService.listarMinhasOrganizacoes()
       setOrganizacoes(orgs)
 
-      const atual = orgs.find((o) => o.id === selecionada) ?? orgs[0] ?? null
+      const atual = orgs.find((o) => o.id === selecionadaRef.current) ?? orgs[0] ?? null
       if (atual) {
         setSelecionada(atual.id)
         setNome(atual.nome)
@@ -94,7 +99,12 @@ export function AbaOrganizacao() {
     } finally {
       setCarregando(false)
     }
-  }, [user, selecionada, toast])
+  }, [user, toast])
+
+  // Disparo da carga: ao abrir a aba (montagem) e ao trocar de usuário logado.
+  useEffect(() => {
+    void carregar()
+  }, [carregar])
 
   useEffect(() => {
     if (!user) return
