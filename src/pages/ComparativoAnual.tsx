@@ -62,11 +62,33 @@ const ORDENACOES: Array<{ id: Ordenacao; rotulo: string }> = [
   { id: 'nome_asc', rotulo: 'Nome (A–Z)' },
 ]
 
-export default function ComparativoAnualPage() {
+export default function ComparativoAnualPage({
+  finSelecionado,
+  setFinSelecionado,
+  anoSelecionado,
+  setAnoSelecionado,
+}: {
+  finSelecionado?: string
+  setFinSelecionado?: (v: string) => void
+  anoSelecionado?: number
+  setAnoSelecionado?: (v: number) => void
+} = {}) {
   const { financeiros, loading: loadingAcesso } = useAcessoFinanceiros()
 
-  const [financeiroId, setFinanceiroId] = useState<string>('todos')
-  const [anoBase, setAnoBase] = useState<number>(new Date().getFullYear())
+  // No Painel Gerencial a seleção de financeiro/ano vive no pai (seletores no
+  // topo, compartilhados entre abas). Fora do Painel, local como antes.
+  const [finIdLocal, setFinIdLocal] = useState<string>('todos')
+  const [anoLocal, setAnoLocal] = useState<number>(new Date().getFullYear())
+  const financeiroId = finSelecionado !== undefined ? finSelecionado : finIdLocal
+  const setFinanceiroId = (v: string) => {
+    if (finSelecionado !== undefined) setFinSelecionado?.(v)
+    else setFinIdLocal(v)
+  }
+  const anoBase = anoSelecionado !== undefined ? anoSelecionado : anoLocal
+  const setAnoBase = (v: number) => {
+    if (anoSelecionado !== undefined) setAnoSelecionado?.(v)
+    else setAnoLocal(v)
+  }
   const [visao, setVisao] = useState<'categoria' | 'grupo'>('categoria')
   const [tipoFiltro, setTipoFiltro] = useState<'todos' | 'receita' | 'despesa'>('todos')
   const [ordenacao, setOrdenacao] = useState<Ordenacao>('variacao_abs')
@@ -330,40 +352,44 @@ export default function ComparativoAnualPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
-          {/* Financeiro */}
-          <div className="flex items-center gap-2">
-            <Building2 className="w-4 h-4 text-[#00D68F]" />
-            <select
-              aria-label="Selecionar financeiro"
-              value={financeiroId}
-              onChange={(e) => setFinanceiroId(e.target.value)}
-              className="h-9 px-3 rounded-md bg-[#141A22] border border-[#232B36] text-white text-xs font-semibold"
-            >
-              <option value="todos">Todos os financeiros</option>
-              {financeiros.map((f) => (
-                <option key={f.id} value={f.id}>
-                  {f.nome} ({f.tipo})
-                </option>
-              ))}
-            </select>
-          </div>
+          {/* Financeiro (oculto no Painel Gerencial: o seletor do topo vale) */}
+          {finSelecionado === undefined && (
+            <div className="flex items-center gap-2">
+              <Building2 className="w-4 h-4 text-[#00D68F]" />
+              <select
+                aria-label="Selecionar financeiro"
+                value={financeiroId}
+                onChange={(e) => setFinanceiroId(e.target.value)}
+                className="h-9 px-3 rounded-md bg-[#141A22] border border-[#232B36] text-white text-xs font-semibold"
+              >
+                <option value="todos">Todos os financeiros</option>
+                {financeiros.map((f) => (
+                  <option key={f.id} value={f.id}>
+                    {f.nome} ({f.tipo})
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
 
-          {/* Ano base (comparado com o anterior) */}
-          <div className="flex items-center gap-2">
-            <Calendar className="w-4 h-4 text-[#00D68F]" />
-            <select
-              aria-label="Selecionar ano de comparação"
-              value={anoBase}
-              onChange={(e) => setAnoBase(parseInt(e.target.value, 10))}
-              className="h-9 px-3 rounded-md bg-[#141A22] border border-[#232B36] text-white text-xs font-semibold"
-            >
-              {anosDisponiveis.map((a) => (
-                <option key={a} value={a}>
-                  {a} vs {a - 1}
-                </option>
-              ))}
-            </select>
-          </div>
+          {/* Ano base (oculto no Painel Gerencial: o seletor do topo vale) */}
+          {anoSelecionado === undefined && (
+            <div className="flex items-center gap-2">
+              <Calendar className="w-4 h-4 text-[#00D68F]" />
+              <select
+                aria-label="Selecionar ano de comparação"
+                value={anoBase}
+                onChange={(e) => setAnoBase(parseInt(e.target.value, 10))}
+                className="h-9 px-3 rounded-md bg-[#141A22] border border-[#232B36] text-white text-xs font-semibold"
+              >
+                {anosDisponiveis.map((a) => (
+                  <option key={a} value={a}>
+                    {a} vs {a - 1}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
 
           {/* Visão categoria/grupo */}
           <div className="flex rounded-lg border border-[#232B36] p-0.5 bg-[#141A22]">

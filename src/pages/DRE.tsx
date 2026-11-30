@@ -258,7 +258,17 @@ const blocoVazio = (): BlocoDRE => ({
   temProjecaoMes: falso12(),
 })
 
-export default function DREPage() {
+export default function DREPage({
+  finSelecionado,
+  setFinSelecionado,
+  anoSelecionado,
+  setAnoSelecionado,
+}: {
+  finSelecionado?: string
+  setFinSelecionado?: (v: string) => void
+  anoSelecionado?: number
+  setAnoSelecionado?: (v: number) => void
+} = {}) {
   const [financeiros, setFinanceiros] = useState<Financeiro[]>([])
   const [planos, setPlanos] = useState<PlanoConta[]>([])
   const [grupos, setGrupos] = useState<PlanoGrupo[]>([])
@@ -273,19 +283,34 @@ export default function DREPage() {
   // Seletores: financeiro + período (mês ou ano completo)
   const hojeMemo = useMemo(() => new Date(), [])
   const anoAtual = hojeMemo.getFullYear()
-  const [selectedFinId, setSelectedFinId] = useState('')
+  // No Painel Gerencial a seleção de financeiro/ano vive no pai (seletores no
+  // topo, compartilhados entre abas). Fora do Painel, local como antes.
+  const [finIdLocal, setFinIdLocal] = useState('')
+  const [anoSelLocal, setAnoSelLocal] = useState<number | null>(null)
+  const selectedFinId = finSelecionado !== undefined ? finSelecionado : finIdLocal
+  const setSelectedFinId = (v: string) => {
+    if (finSelecionado !== undefined) setFinSelecionado?.(v)
+    else setFinIdLocal(v)
+  }
+  const anoSel = anoSelecionado !== undefined ? anoSelecionado : (anoSelLocal ?? anoAtual)
+  const setAnoSel = (v: number) => {
+    if (anoSelecionado !== undefined) setAnoSelecionado?.(v)
+    else setAnoSelLocal(v)
+  }
   const [modoAno, setModoAno] = useState(false)
   const [selectedMes, setSelectedMes] = useState(
     `${anoAtual}-${String(hojeMemo.getMonth() + 1).padStart(2, '0')}`,
   )
-  const [anoSel, setAnoSel] = useState(anoAtual)
 
   // Financeiros visíveis ao usuário logado (master = todos; membro = só liberados)
   const { financeiros: finsAcesso } = useAcessoFinanceiros()
 
   useEffect(() => {
     setFinanceiros(finsAcesso)
-    if (finsAcesso.length > 0) setSelectedFinId((prev) => prev || finsAcesso[0].id)
+    // Fora do Painel (sem prop), escolhe o primeiro acessível se nada selecionado
+    if (finSelecionado === undefined && finsAcesso.length > 0)
+      setSelectedFinId(finIdLocal || finsAcesso[0].id)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [finsAcesso])
 
   const carregarDados = async () => {
@@ -613,22 +638,24 @@ export default function DREPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
-          {/* Seletor de Financeiro */}
-          <div className="flex items-center gap-2">
-            <Building2 className="w-4 h-4 text-[#00D68F]" aria-hidden="true" />
-            <select
-              aria-label="Financeiro do DRE"
-              value={selectedFinId}
-              onChange={(e) => setSelectedFinId(e.target.value)}
-              className="h-9 px-3 rounded-md bg-[#141A22] border border-[#232B36] text-white text-xs font-semibold cursor-pointer"
-            >
-              {financeiros.map((f) => (
-                <option key={f.id} value={f.id} className="bg-[#0B0F14] text-white">
-                  {f.nome} ({f.tipo})
-                </option>
-              ))}
-            </select>
-          </div>
+          {/* Seletor de Financeiro (oculto no Painel Gerencial: o seletor do topo vale) */}
+          {finSelecionado === undefined && (
+            <div className="flex items-center gap-2">
+              <Building2 className="w-4 h-4 text-[#00D68F]" aria-hidden="true" />
+              <select
+                aria-label="Financeiro do DRE"
+                value={selectedFinId}
+                onChange={(e) => setSelectedFinId(e.target.value)}
+                className="h-9 px-3 rounded-md bg-[#141A22] border border-[#232B36] text-white text-xs font-semibold cursor-pointer"
+              >
+                {financeiros.map((f) => (
+                  <option key={f.id} value={f.id} className="bg-[#0B0F14] text-white">
+                    {f.nome} ({f.tipo})
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
 
           {/* Modo: Mês ou Ano completo */}
           <div
@@ -673,18 +700,21 @@ export default function DREPage() {
           ) : (
             <div className="flex items-center gap-2">
               <Calendar className="w-4 h-4 text-gray-400" aria-hidden="true" />
-              <select
-                aria-label="Ano do DRE"
-                value={anoSel}
-                onChange={(e) => setAnoSel(Number(e.target.value))}
-                className="h-9 px-3 rounded-md bg-[#141A22] border border-[#232B36] text-white text-xs font-semibold cursor-pointer"
-              >
-                {anosDisponiveis.map((a) => (
-                  <option key={a} value={a} className="bg-[#0B0F14] text-white">
-                    {a}
-                  </option>
-                ))}
-              </select>
+              {/* Ano (oculto no Painel Gerencial no modo Ano completo: o seletor do topo vale) */}
+              {anoSelecionado === undefined && (
+                <select
+                  aria-label="Ano do DRE"
+                  value={anoSel}
+                  onChange={(e) => setAnoSel(Number(e.target.value))}
+                  className="h-9 px-3 rounded-md bg-[#141A22] border border-[#232B36] text-white text-xs font-semibold cursor-pointer"
+                >
+                  {anosDisponiveis.map((a) => (
+                    <option key={a} value={a} className="bg-[#0B0F14] text-white">
+                      {a}
+                    </option>
+                  ))}
+                </select>
+              )}
             </div>
           )}
 

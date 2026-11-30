@@ -150,15 +150,28 @@ const FORM_VAZIO = (financeiroDefault = ''): FormBem => ({
   observacao: '',
 })
 
-export default function PatrimonioPage() {
+export default function PatrimonioPage({
+  finSelecionado,
+  setFinSelecionado,
+}: {
+  finSelecionado?: string
+  setFinSelecionado?: (v: string) => void
+} = {}) {
   const { user } = useAuth()
   const { financeiros } = useAcessoFinanceiros()
+  // No Painel Gerencial a seleção de financeiro vive no pai (seletor no topo,
+  // compartilhado entre abas). Fora do Painel, comportamento local como antes.
+  const [finIdLocal, setFinIdLocal] = useState<string>('todos')
+  const filtroFinanceiro = finSelecionado !== undefined ? finSelecionado : finIdLocal
+  const setFiltroFinanceiro = (v: string) => {
+    if (finSelecionado !== undefined) setFinSelecionado?.(v)
+    else setFinIdLocal(v)
+  }
   const [bens, setBens] = useState<PatrimonioBem[]>([])
   const [carregando, setCarregando] = useState(true)
   const [aba, setAba] = useState('lista')
 
-  // Filtros
-  const [filtroFinanceiro, setFiltroFinanceiro] = useState('todos')
+  // Filtros (filtroFinanceiro vem do bloco acima quando embutido no Painel)
   const [filtroTipo, setFiltroTipo] = useState('todos')
   const [filtroStatus, setFiltroStatus] = useState('todos')
   const [busca, setBusca] = useState('')
@@ -526,22 +539,25 @@ export default function PatrimonioPage() {
             {/* conteúdo da lista */}
             <Card className="bg-[#141A22] border-[#232B36] p-4">
               <div className="flex flex-wrap items-end gap-3">
-                <div className="space-y-1.5">
-                  <Label className="text-xs text-gray-400">Empresa</Label>
-                  <Select value={filtroFinanceiro} onValueChange={setFiltroFinanceiro}>
-                    <SelectTrigger className="w-[200px] bg-[#0B0F14] border-[#2A3441] text-white">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent className="bg-[#141A22] border-[#2A3441]">
-                      <SelectItem value="todos">Todas as empresas</SelectItem>
-                      {financeiros.map((f) => (
-                        <SelectItem key={f.id} value={f.id}>
-                          {f.nome}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
+                {/* Empresa (oculto no Painel Gerencial: o seletor do topo vale) */}
+                {finSelecionado === undefined && (
+                  <div className="space-y-1.5">
+                    <Label className="text-xs text-gray-400">Empresa</Label>
+                    <Select value={filtroFinanceiro} onValueChange={setFiltroFinanceiro}>
+                      <SelectTrigger className="w-[200px] bg-[#0B0F14] border-[#2A3441] text-white">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent className="bg-[#141A22] border-[#2A3441]">
+                        <SelectItem value="todos">Todas as empresas</SelectItem>
+                        {financeiros.map((f) => (
+                          <SelectItem key={f.id} value={f.id}>
+                            {f.nome}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                )}
                 <div className="space-y-1.5">
                   <Label className="text-xs text-gray-400">Tipo</Label>
                   <Select value={filtroTipo} onValueChange={setFiltroTipo}>

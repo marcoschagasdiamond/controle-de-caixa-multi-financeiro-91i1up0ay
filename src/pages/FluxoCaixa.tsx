@@ -50,7 +50,13 @@ interface DiaFluxo {
   contasFixasIncluidas: string[]
 }
 
-export default function FluxoCaixaPage() {
+export default function FluxoCaixaPage({
+  finSelecionado,
+  setFinSelecionado,
+}: {
+  finSelecionado?: string
+  setFinSelecionado?: (v: string) => void
+}) {
   const [financeiros, setFinanceiros] = useState<Financeiro[]>([])
   const [contas, setContas] = useState<ContaBancaria[]>([])
   const [contasFixas, setContasFixas] = useState<ContaFixa[]>([])
@@ -58,8 +64,15 @@ export default function FluxoCaixaPage() {
   const [lancamentos, setLancamentos] = useState<Lancamento[]>([])
   const [loading, setLoading] = useState(true)
 
-  // Seletor de financeiro ou consolidado
-  const [selectedFinId, setSelectedFinId] = useState<string>('consolidado')
+  // Seletor de financeiro ou consolidado. No Painel Gerencial a seleção vive no
+  // pai (seletor no topo, compartilhado entre abas): a prop chega pronta e a
+  // mudança é repassada. Fora do Painel, comportamento local como antes.
+  const [selectedFinIdLocal, setSelectedFinIdLocal] = useState<string>('consolidado')
+  const selectedFinId = finSelecionado !== undefined ? finSelecionado : selectedFinIdLocal
+  const setSelectedFinId = (v: string) => {
+    if (finSelecionado !== undefined) setFinSelecionado?.(v)
+    else setSelectedFinIdLocal(v)
+  }
   // Horizonte de projeção: 30, 60, 90 ou 180 dias
   const [horizonte, setHorizonte] = useState<30 | 60 | 90 | 180>(30)
 
@@ -291,22 +304,25 @@ export default function FluxoCaixaPage() {
 
         {/* Seletores */}
         <div className="flex flex-wrap items-center gap-3">
-          {/* Seletor de Financeiro */}
-          <div className="flex items-center gap-2">
-            <Building2 className="w-4 h-4 text-[#00D68F]" />
-            <select
-              value={selectedFinId}
-              onChange={(e) => setSelectedFinId(e.target.value)}
-              className="h-9 px-3 rounded-md bg-[#141A22] border border-[#232B36] text-white text-xs font-semibold"
-            >
-              <option value="consolidado">Visão Consolidada (Grupo)</option>
-              {financeiros.map((f) => (
-                <option key={f.id} value={f.id}>
-                  {f.nome} ({f.tipo})
-                </option>
-              ))}
-            </select>
-          </div>
+          {/* Seletor de Financeiro (oculto no Painel Gerencial: o seletor do topo vale) */}
+          {!finSelecionado && (
+            <div className="flex items-center gap-2">
+              <Building2 className="w-4 h-4 text-[#00D68F]" />
+              <select
+                aria-label="Financeiro"
+                value={selectedFinId}
+                onChange={(e) => setSelectedFinId(e.target.value)}
+                className="h-9 px-3 rounded-md bg-[#141A22] border border-[#232B36] text-white text-xs font-semibold"
+              >
+                <option value="consolidado">Visão Consolidada (Grupo)</option>
+                {financeiros.map((f) => (
+                  <option key={f.id} value={f.id}>
+                    {f.nome} ({f.tipo})
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
 
           {/* Horizonte 30/60/90/180 dias */}
           <div className="flex rounded-lg border border-[#232B36] p-0.5 bg-[#141A22]">

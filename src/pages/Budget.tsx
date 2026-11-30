@@ -47,7 +47,13 @@ interface LinhaBudgetItem {
   percentual: number
 }
 
-export default function BudgetPage() {
+export default function BudgetPage({
+  finSelecionado,
+  setFinSelecionado,
+}: {
+  finSelecionado?: string
+  setFinSelecionado?: (v: string) => void
+}) {
   const { toast } = useToast()
   const [financeiros, setFinanceiros] = useState<Financeiro[]>([])
   const [planos, setPlanos] = useState<PlanoConta[]>([])
@@ -61,7 +67,14 @@ export default function BudgetPage() {
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`
   }, [])
 
-  const [selectedFinId, setSelectedFinId] = useState<string>('')
+  // No Painel Gerencial a seleção de financeiro vive no pai (seletor no topo,
+  // compartilhado entre abas). Fora do Painel, comportamento local como antes.
+  const [selectedFinIdLocal, setSelectedFinIdLocal] = useState<string>('')
+  const selectedFinId = finSelecionado !== undefined ? finSelecionado : selectedFinIdLocal
+  const setSelectedFinId = (v: string) => {
+    if (finSelecionado !== undefined) setFinSelecionado?.(v)
+    else setSelectedFinIdLocal(v)
+  }
   const [selectedMes, setSelectedMes] = useState<string>(currentMonthStr)
 
   // Edição na célula: { [planoId]: valorEditado }
@@ -81,10 +94,11 @@ export default function BudgetPage() {
 
   useEffect(() => {
     setFinanceiros(finsAcesso)
-    if (finsAcesso.length > 0 && !selectedFinId) {
+    // Fora do Painel (sem prop), escolhe o primeiro acessível se nada selecionado
+    if (finSelecionado === undefined && finsAcesso.length > 0 && !selectedFinId) {
       setSelectedFinId(finsAcesso[0].id)
     }
-  }, [finsAcesso, selectedFinId])
+  }, [finsAcesso, selectedFinId, finSelecionado])
 
   const carregarDadosIniciais = async () => {
     try {
@@ -326,21 +340,24 @@ export default function BudgetPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
-          {/* Seletor de Financeiro */}
-          <div className="flex items-center gap-2">
-            <Building2 className="w-4 h-4 text-[#00D68F]" />
-            <select
-              value={selectedFinId}
-              onChange={(e) => setSelectedFinId(e.target.value)}
-              className="h-9 px-3 rounded-md bg-[#141A22] border border-[#232B36] text-white text-xs font-semibold"
-            >
-              {financeiros.map((f) => (
-                <option key={f.id} value={f.id}>
-                  {f.nome} ({f.tipo})
-                </option>
-              ))}
-            </select>
-          </div>
+          {/* Seletor de Financeiro (oculto no Painel Gerencial: o seletor do topo vale) */}
+          {finSelecionado === undefined && (
+            <div className="flex items-center gap-2">
+              <Building2 className="w-4 h-4 text-[#00D68F]" />
+              <select
+                aria-label="Financeiro do Budget"
+                value={selectedFinId}
+                onChange={(e) => setSelectedFinId(e.target.value)}
+                className="h-9 px-3 rounded-md bg-[#141A22] border border-[#232B36] text-white text-xs font-semibold"
+              >
+                {financeiros.map((f) => (
+                  <option key={f.id} value={f.id}>
+                    {f.nome} ({f.tipo})
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
 
           {/* Seletor de Mês */}
           <div className="flex items-center gap-2">
