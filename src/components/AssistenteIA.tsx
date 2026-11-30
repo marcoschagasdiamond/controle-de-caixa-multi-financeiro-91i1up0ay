@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { Bot, Loader2, MessageCircle, Send, X } from 'lucide-react'
+import { Bot, Loader2, Mic, MessageCircle, Send, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { perguntarAssistente, type MensagemAssistente } from '@/services/assistente'
+import { useDitadoVoz } from '@/hooks/use-ditado-voz'
 
 const ROTULO_PROVEDOR = { openai: 'OpenAI', gemini: 'Gemini' } as const
 
@@ -40,6 +41,7 @@ export function AssistenteIA() {
   const inputRef = useRef<HTMLInputElement>(null)
   const listaRef = useRef<HTMLDivElement>(null)
   const primeiraAbertura = useRef(true)
+  const ditado = useDitadoVoz({ onTranscricao: setPergunta })
 
   // Foco entra no painel ao abrir e volta para a bolha ao fechar.
   useEffect(() => {
@@ -50,6 +52,12 @@ export function AssistenteIA() {
     }
     primeiraAbertura.current = false
   }, [aberto])
+
+  // Ao fechar o painel, encerra a escuta sem enviar nada.
+  const { abortar } = ditado
+  useEffect(() => {
+    if (!aberto) abortar()
+  }, [aberto, abortar])
 
   useEffect(() => {
     const el = listaRef.current
@@ -68,6 +76,7 @@ export function AssistenteIA() {
   async function enviar(texto: string) {
     const limpa = texto.trim()
     if (!limpa || pensando) return
+    abortar()
     const historico = mensagens
       .filter((m) => !m.erro)
       .slice(-6)
@@ -203,19 +212,49 @@ export function AssistenteIA() {
             <label htmlFor="assistente-pergunta" className="sr-only">
               Sua pergunta
             </label>
-            <Input
-              id="assistente-pergunta"
-              ref={inputRef}
-              value={pergunta}
-              onChange={(e) => setPergunta(e.target.value)}
-              placeholder={
-                indisponivel ? 'Assistente indisponível' : 'Pergunte sobre suas finanças'
-              }
-              disabled={indisponivel}
-              maxLength={800}
-              autoComplete="off"
-              className="bg-[#0E131A] border-[#232B36] text-white placeholder:text-gray-500"
-            />
+            <div className="relative flex-1 min-w-0">
+              <Input
+                id="assistente-pergunta"
+                ref={inputRef}
+                value={pergunta}
+                onChange={(e) => setPergunta(e.target.value)}
+                placeholder={
+                  indisponivel
+                    ? 'Assistente indisponível'
+                    : ditado.ouvindo
+                      ? 'Ouvindo…'
+                      : 'Pergunte sobre suas finanças'
+                }
+                disabled={indisponivel}
+                maxLength={800}
+                autoComplete="off"
+                aria-describedby={!ditado.suportado ? 'assistente-voz-aviso' : undefined}
+                className="bg-[#0E131A] border-[#232B36] text-white placeholder:text-gray-500 pr-10"
+              />
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                aria-label={ditado.ouvindo ? 'Parar de ouvir' : 'Perguntar por voz'}
+                aria-pressed={ditado.ouvindo}
+                title={
+                  ditado.suportado
+                    ? ditado.ouvindo
+                      ? 'Parar de ouvir'
+                      : 'Perguntar por voz'
+                    : 'Seu navegador não suporta ditado por voz'
+                }
+                disabled={!ditado.suportado || indisponivel}
+                onClick={() => ditado.alternar(pergunta)}
+                className={`absolute right-1 top-1/2 -translate-y-1/2 h-8 w-8 p-0 ${
+                  ditado.ouvindo
+                    ? 'bg-[#00D68F] text-[#0B0F14] hover:bg-[#00B97A] animate-pulse motion-reduce:animate-none'
+                    : 'text-gray-400 hover:text-white hover:bg-[#1E2633]'
+                } focus-visible:ring-2 focus-visible:ring-[#00D68F]`}
+              >
+                <Mic className="w-4 h-4" aria-hidden="true" />
+              </Button>
+            </div>
             <Button
               type="submit"
               size="icon"
@@ -226,6 +265,16 @@ export function AssistenteIA() {
               <Send className="w-4 h-4" aria-hidden="true" />
             </Button>
           </form>
+          {(!ditado.suportado || ditado.erro) && (
+            <p
+              id="assistente-voz-aviso"
+              role="status"
+              className="px-3 pb-3 -mt-1 text-[10px] text-gray-400"
+            >
+              {ditado.erro ??
+                'Ditado por voz indisponível: seu navegador não suporta reconhecimento de voz.'}
+            </p>
+          )}
         </section>
       )}
 
