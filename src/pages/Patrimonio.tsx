@@ -193,7 +193,10 @@ export default function PatrimonioPage({
   useEffect(() => {
     if (!user) return
     setCarregando(true)
-    PatrimonioService.getBens(user.id)
+    // Sem filtro de user_id: o RLS autoriza o que este usuário pode ver
+    // (financeiros próprios e liberados pela equipe) — bens criados por
+    // outro usuário no mesmo financeiro aparecem para todos com acesso.
+    PatrimonioService.getBens()
       .then(setBens)
       .catch((e) =>
         toast({
@@ -217,7 +220,7 @@ export default function PatrimonioPage({
     () => {
       if (!user) return
       setCarregando(true)
-      PatrimonioService.getBens(user.id)
+      PatrimonioService.getBens()
         .then(setBens)
         .catch(() => {})
         .finally(() => setCarregando(false))

@@ -1,7 +1,7 @@
 // =====================================================================
 // Patrimônio — CRUD de bens + VENDA com baixa automática (etapa 2).
-// Segue o padrão dos demais serviços (FinanceiroService): auth.getUser e
-// insert com user_id explícito. A tabela patrimonio_bens ainda não está
+// Segue o padrão dos demais serviços (FinanceiroService): insert com
+// user_id explícito (o dono do bem é quem o criou). A tabela patrimonio_bens ainda não está
 // nos tipos gerados do Supabase e o `from()` do client é sobrecarregado
 // por relation, então as queries passam pelo cliente sem tipagem
 // (`queryFrom`) — mesmo caminho usado para tabelas novas em rodadas
@@ -23,10 +23,13 @@ export type BemInput = Omit<
 const queryFrom = (supabase as any).from.bind(supabase) as (relation: string) => any
 
 export const PatrimonioService = {
-  async getBens(userId: string): Promise<PatrimonioBem[]> {
+  // Lista TODOS os bens que o RLS autorizar (dono do financeiro, membros da
+  // equipe com o financeiro liberado, master da equipe) — NÃO filtra por
+  // user_id, senão um membro não vê bens cadastrados por outro usuário no
+  // mesmo financeiro. A criação continua gravando o user_id do criador.
+  async getBens(): Promise<PatrimonioBem[]> {
     const { data, error } = await queryFrom('patrimonio_bens')
       .select('*')
-      .eq('user_id', userId)
       .order('created_at', { ascending: false })
     if (error) throw error
     return (data as PatrimonioBem[]) || []
