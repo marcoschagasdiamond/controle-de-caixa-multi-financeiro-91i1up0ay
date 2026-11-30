@@ -28,6 +28,10 @@ interface OpcoesDitadoVoz {
   onTranscricao: (texto: string) => void
 }
 
+/** Tempo sem nenhum resultado (nem parcial) até a escuta ser abortada sozinha. */
+const TEMPO_SEM_RESULTADO_MS = 8000
+const MENSAGEM_SEM_FALA = 'Não consegui ouvir. Tente novamente.'
+
 function obterConstrutor(): ConstrutorReconhecimento | null {
   if (typeof window === 'undefined') return null
   const w = window as unknown as {
@@ -46,6 +50,7 @@ export function useDitadoVoz({ onTranscricao }: OpcoesDitadoVoz) {
   const [ouvindo, setOuvindo] = useState(false)
   const [erro, setErro] = useState<string | null>(null)
   const reconhecimentoRef = useRef<ReconhecimentoVoz | null>(null)
+  const watchdogRef = useRef<number | null>(null)
   const baseRef = useRef('')
   const onTranscricaoRef = useRef(onTranscricao)
 
@@ -53,29 +58,68 @@ export function useDitadoVoz({ onTranscricao }: OpcoesDitadoVoz) {
     onTranscricaoRef.current = onTranscricao
   }, [onTranscricao])
 
-  // Encerra a escuta ao desmontar.
-  useEffect(() => {
-    return () => {
-      reconhecimentoRef.current?.abort()
-      reconhecimentoRef.current = null
+  const limparWatchdog = useCallback(() => {
+    if (watchdogRef.current !== null) {
+      window.clearTimeout(watchdogRef.current)
+      watchdogRef.current = null
     }
   }, [])
 
+  /**
+   * Mata a sessão de reconhecimento de verdade (abort) e limpa o estado.
+   * Os handlers são soltos antes, para que eventos tardios de uma sessão
+   * já encerrada não mexam na UI.
+   */
+  const encerrar = useCallback(() => {
+    const rec = reconhecimentoRef.current
+    reconhecimentoRef.current = null
+    limparWatchdog()
+    if (rec) {
+      rec.onresult = null
+      rec.onerror = null
+      rec.onend = null
+      try {
+        rec.abort()
+      } catch {
+        // Sessão já inexistente: nada a fazer.
+      }
+    }
+    setOuvindo(false)
+  }, [limparWatchdog])
+
+  // Encerra a escuta ao desmontar.
+  useEffect(() => {
+    return () => {
+      limparWatchdog()
+      const rec = reconhecimentoRef.current
+      reconhecimentoRef.current = null
+      if (rec) {
+        rec.onresult = null
+        rec.onerror = null
+        rec.onend = null
+        try {
+          rec.abort()
+        } catch {
+          // ignorado
+        }
+      }
+    }
+  }, [limparWatchdog])
+
+  /** Para a escuta na hora (usado pelo clique de alternância e ao fechar/enviar). */
   const parar = useCallback(() => {
-    reconhecimentoRef.current?.stop()
-  }, [])
+    encerrar()
+  }, [encerrar])
 
   /** Descarta a escuta sem aproveitar resultados pendentes (usado ao enviar). */
   const abortar = useCallback(() => {
-    reconhecimentoRef.current?.abort()
-    reconhecimentoRef.current = null
-    setOuvindo(false)
-  }, [])
+    encerrar()
+  }, [encerrar])
 
   const alternar = useCallback(
     (textoAtual: string) => {
       if (ouvindo) {
-        parar()
+        encerrar()
         return
       }
       const Construtor = obterConstrutor()
@@ -86,7 +130,21 @@ export function useDitadoVoz({ onTranscricao }: OpcoesDitadoVoz) {
       rec.lang = 'pt-BR'
       rec.continuous = true
       rec.interimResults = true
+      let recebeuResultado = false
+
+      const armarWatchdog = () => {
+        limparWatchdog()
+        watchdogRef.current = window.setTimeout(() => {
+          watchdogRef.current = null
+          if (reconhecimentoRef.current !== rec) return
+          encerrar()
+          setErro(MENSAGEM_SEM_FALA)
+        }, TEMPO_SEM_RESULTADO_MS)
+      }
+
       rec.onresult = (e) => {
+        recebeuResultado = true
+        armarWatchdog()
         let transcricao = ''
         for (let i = 0; i < e.results.length; i++) {
           transcricao += e.results[i][0].transcript
@@ -98,6 +156,7 @@ export function useDitadoVoz({ onTranscricao }: OpcoesDitadoVoz) {
         )
       }
       rec.onerror = (e) => {
+        if (reconhecimentoRef.current !== rec) return
         if (e.error === 'not-allowed' || e.error === 'service-not-allowed') {
           setErro('Permissão de microfone negada pelo navegador.')
         } else if (e.error !== 'no-speech' && e.error !== 'aborted') {
@@ -105,19 +164,24 @@ export function useDitadoVoz({ onTranscricao }: OpcoesDitadoVoz) {
         }
       }
       rec.onend = () => {
-        if (reconhecimentoRef.current === rec) reconhecimentoRef.current = null
+        if (reconhecimentoRef.current !== rec) return
+        reconhecimentoRef.current = null
+        limparWatchdog()
         setOuvindo(false)
+        if (!recebeuResultado) setErro(MENSAGEM_SEM_FALA)
       }
       reconhecimentoRef.current = rec
       try {
         rec.start()
         setOuvindo(true)
+        armarWatchdog()
       } catch {
         reconhecimentoRef.current = null
+        limparWatchdog()
         setErro('Não foi possível iniciar o microfone. Tente de novo.')
       }
     },
-    [ouvindo, parar],
+    [ouvindo, encerrar, limparWatchdog],
   )
 
   return { suportado, ouvindo, erro, alternar, parar, abortar }
