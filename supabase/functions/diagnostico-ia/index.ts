@@ -12,15 +12,12 @@ const OPENAI_MODEL = 'gpt-4o-mini'
 const GEMINI_MODEL = 'gemini-2.0-flash'
 
 const json = (body: unknown, status = 200) =>
-  new Response(JSON.stringify(body), {
-    status,
-    headers: { 'Content-Type': 'application/json', ...corsHeaders },
-  })
+  new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json', ...corsHeaders } })
 
 Deno.serve(async (req: Request) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders })
 
-  const corpo = await req.json().catch(() => ({}) as any)
+  const corpo = await req.json().catch(() => ({} as any))
   const chaveOpenAI = (Deno.env.get('OPENAI_API_KEY') ?? '').trim()
   const chaveGemini = (Deno.env.get('GEMINI_API_KEY') ?? '').trim()
 
@@ -48,11 +45,7 @@ Deno.serve(async (req: Request) => {
         })
         const j = await res.json().catch(() => ({}))
         const texto = j?.choices?.[0]?.message?.content
-        return {
-          http: res.status,
-          ok: res.ok,
-          texto: res.ok ? String(texto) : String(j?.error?.message ?? '').slice(0, 200),
-        }
+        return { http: res.status, ok: res.ok, texto: res.ok ? String(texto) : String(j?.error?.message ?? '').slice(0, 200) }
       }
       if (corpo.provedor === 'gemini') {
         if (!chaveGemini) return { erro: 'segredo ausente' }
@@ -61,19 +54,13 @@ Deno.serve(async (req: Request) => {
           {
             method: 'POST',
             headers: { 'x-goog-api-key': chaveGemini, 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              contents: [{ role: 'user', parts: [{ text: String(corpo.pergunta).slice(0, 100) }] }],
-            }),
+            body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: String(corpo.pergunta).slice(0, 100) }] }] }),
             signal: AbortSignal.timeout(20000),
           },
         )
         const j = await res.json().catch(() => ({}))
         const texto = j?.candidates?.[0]?.content?.parts?.map((p: any) => p.text ?? '').join('')
-        return {
-          http: res.status,
-          ok: res.ok,
-          texto: res.ok ? String(texto) : String(j?.error?.message ?? '').slice(0, 200),
-        }
+        return { http: res.status, ok: res.ok, texto: res.ok ? String(texto) : String(j?.error?.message ?? '').slice(0, 200) }
       }
       return { erro: 'provedor desconhecido' }
     }
@@ -85,8 +72,7 @@ Deno.serve(async (req: Request) => {
   }
 
   const testa = async (url: string, cabecalhos: Record<string, string>) => {
-    if (!cabecalhos.Authorization && !cabecalhos['x-goog-api-key'])
-      return { erro: 'segredo ausente' }
+    if (!cabecalhos.Authorization && !cabecalhos['x-goog-api-key']) return { erro: 'segredo ausente' }
     try {
       const res = await fetch(url, { headers: cabecalhos, signal: AbortSignal.timeout(20000) })
       return { http: res.status, ok: res.ok }
@@ -97,9 +83,7 @@ Deno.serve(async (req: Request) => {
 
   const [openai, gemini] = await Promise.all([
     testa('https://api.openai.com/v1/models?limit=1', { Authorization: `Bearer ${chaveOpenAI}` }),
-    testa('https://generativelanguage.googleapis.com/v1beta/models?pageSize=1', {
-      'x-goog-api-key': chaveGemini,
-    }),
+    testa('https://generativelanguage.googleapis.com/v1beta/models?pageSize=1', { 'x-goog-api-key': chaveGemini }),
   ])
   return json({ ...resultado, openai, gemini })
 })

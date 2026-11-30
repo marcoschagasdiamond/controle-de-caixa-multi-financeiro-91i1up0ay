@@ -21,22 +21,20 @@ Deno.serve(async (req: Request) => {
   try {
     const { nome, email, senha, nomeEmpresa } = await req.json()
     const nomeLimpo = String(nome ?? '').trim()
-    const emailLimpo = String(email ?? '')
-      .trim()
-      .toLowerCase()
+    const emailLimpo = String(email ?? '').trim().toLowerCase()
     const empresaLimpa = String(nomeEmpresa ?? '').trim()
 
     if (!nomeLimpo || !emailLimpo || !empresaLimpa) {
-      return new Response(JSON.stringify({ error: 'Informe nome, e-mail e nome da empresa.' }), {
-        status: 400,
-        headers: { 'Content-Type': 'application/json', ...corsHeaders },
-      })
+      return new Response(
+        JSON.stringify({ error: 'Informe nome, e-mail e nome da empresa.' }),
+        { status: 400, headers: { 'Content-Type': 'application/json', ...corsHeaders } },
+      )
     }
     if (!senha || String(senha).length < 8) {
-      return new Response(JSON.stringify({ error: 'A senha deve ter no mínimo 8 caracteres.' }), {
-        status: 400,
-        headers: { 'Content-Type': 'application/json', ...corsHeaders },
-      })
+      return new Response(
+        JSON.stringify({ error: 'A senha deve ter no mínimo 8 caracteres.' }),
+        { status: 400, headers: { 'Content-Type': 'application/json', ...corsHeaders } },
+      )
     }
 
     const SERVICE_ROLE = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')

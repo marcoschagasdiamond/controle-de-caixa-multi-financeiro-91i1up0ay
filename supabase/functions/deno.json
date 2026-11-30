@@ -1,9 +1,9 @@
 {
   "_versions": {
-    "assistente-ia": 5,
-    "convidar-usuario": 4,
-    "criar-conta-publica": 1,
-    "remover-usuario": 4,
-    "diagnostico-ia": 2
+    "assistente-ia": 10,
+    "convidar-usuario": 9,
+    "criar-conta-publica": 6,
+    "remover-usuario": 9,
+    "diagnostico-ia": 7
   }
 }
