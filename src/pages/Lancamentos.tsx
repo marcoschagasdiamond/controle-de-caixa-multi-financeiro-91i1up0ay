@@ -156,7 +156,11 @@ import {
   totalPagoVinculado,
   type SaldoDevedorObrigacao,
 } from '@/lib/saldoDevedor'
-import { dividirDespesaParcial, avisoExclusaoVinculado } from '@/lib/pagamentoParcial'
+import {
+  dividirDespesaParcial,
+  dividirRealizadoEmParcial,
+  avisoExclusaoVinculado,
+} from '@/lib/pagamentoParcial'
 import { DialogoRegistrarPagamento } from '@/components/DialogoRegistrarPagamento'
 import { BanknoteIcon } from 'lucide-react'
 
@@ -748,8 +752,9 @@ export default function LancamentosPage() {
     }
 
     // Pagamento parcial REAL: valor pago informado só vale para despesa (débito)
-    // AVULSA em modo criação. Pago o cheio (ou mais) → lançamento único quitado.
-    // Pago MENOS → divisão em DOIS lançamentos (serviço dividirDespesaParcial).
+    // AVULSA — em CRIAÇÃO e também em EDIÇÃO (bug 0.0.121: editar um previsto e
+    // registrar o pago gravava NADA). Pago o cheio (ou mais) → lançamento único
+    // quitado. Pago MENOS → divisão em DOIS lançamentos vinculados.
     const ehAvulsoDebito = tipoLancamento === 'debito' && !editandoRecorrenteId
     let valorPagoNum: number | null = null
     if (ehAvulsoDebito && valorPago.trim() !== '') {
@@ -760,8 +765,15 @@ export default function LancamentosPage() {
       }
       if (vp < valorNum) valorPagoNum = vp
     }
-    const dividir =
-      ehAvulsoDebito && !!valorPagoNum && !editandoId && statusLancamento === 'realizado'
+    const originalEmEdicao = editandoId
+      ? (lancamentos.find((l) => l.id === editandoId) ?? null)
+      : null
+    const dividir = !!valorPagoNum && (editandoId ? !!originalEmEdicao : statusLancamento === 'realizado')
+    // Em edição, o valor pago é registrado sobre o SALDO que resta (o previsto
+    // continua com o valor total da obrigação até a divisão).
+    const valorPagoEfetivo = dividir && originalEmEdicao
+      ? Math.min(valorPagoNum!, Number(originalEmEdicao.valor))
+      : valorPagoNum
 
     // Validação da recorrência parcelada
     const nParcelas = tipoRecorrencia === 'parcelada' ? parseInt(totalParcelas, 10) : 0
@@ -860,14 +872,65 @@ export default function LancamentosPage() {
 
       // MODO EDIÇÃO: atualiza o registro existente (sem duplicar)
       if (editandoId) {
-        const original = lancamentos.find((l) => l.id === editandoId)
+        const original = originalEmEdicao
+        if (!original) throw new Error('Lançamento em edição não encontrado na listagem atual.')
+
+        // EDIÇÃO com pagamento parcial REAL (bug 0.0.121): o próprio lançamento
+        // vira o PAGO pelo valor pago e um PREVISTO pelo saldo é criado e
+        // vinculado (mesmo desenho da criação) — em vez de gravar NADA.
+        if (dividir && tipoLancamento === 'debito' && originalEmEdicao) {
+          const criados = await dividirRealizadoEmParcial(
+            originalEmEdicao,
+            {
+              financeiro_id: selectedFinId,
+              conta_id: selectedContaId,
+              plano_conta_id: selectedPlanoId,
+              tipo: tipoLancamento,
+              valor: valorNum,
+              data: dataLancamento,
+              data_vencimento: dataVencimento || null,
+              descricao: descricao.trim(),
+              status: 'realizado',
+              contraparte: contraparte.trim() || null,
+              documento: documento.trim() || null,
+              observacao: observacao.trim() || null,
+              conciliado: original.conciliado,
+              extrato_item_id: original.extrato_item_id ?? null,
+            },
+            dataVencimento || dataLancamento,
+          )
+          try {
+            await conciliarAposSalvar(criados.pago)
+          } catch (errConc: any) {
+            console.error('Erro na conciliação automática:', errConc)
+            toast({
+              variant: 'destructive',
+              title: 'Não foi possível conciliar automaticamente',
+              description: errConc.message,
+              duration: 5000,
+            })
+          }
+          toast({
+            title: 'Pagamento parcial registrado!',
+            description: criados.previsto
+              ? `Pago ${formatCurrency(criados.pago.valor)} — saldo devedor de ${formatCurrency(
+                  Number(criados.previsto.valor),
+                )} ficou como previsto vinculado (editável na linha).`
+              : `Pagamento de ${formatCurrency(criados.pago.valor)} registrado.`,
+          })
+          cancelarEdicao()
+          const novosLcs = await FinanceiroService.getLancamentos()
+          setLancamentos(novosLcs)
+          return
+        }
+
         await FinanceiroService.updateLancamento(editandoId, {
           financeiro_id: selectedFinId,
           conta_id: selectedContaId,
           plano_conta_id: selectedPlanoId,
           tipo: tipoLancamento,
           valor: valorNum,
-          // Edição não divide: mantém o legado; valor_pago limpa se quitado
+          // Sem divisão: mantém o legado; valor_pago limpa se quitado
           valor_pago:
             valorPagoNum != null && valorPagoNum >= valorNum
               ? null

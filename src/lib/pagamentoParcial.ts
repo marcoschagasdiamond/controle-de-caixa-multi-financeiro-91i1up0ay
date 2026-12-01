@@ -147,6 +147,63 @@ export async function registrarPagamentoParcial(
   return { pago: pago as Lancamento, previsto: novoPrevisto as Lancamento }
 }
 
+/**
+ * EDIÇÃO de um lançamento REALIZADO (avulso) com valor pago menor que o devido:
+ * o próprio lançamento vira o PAGO pelo valor pago (com os campos do formulário
+ * aplicados) e um novo PREVISTO pelo saldo é criado vinculado a ele (cadeia real,
+ * mesmo desenho da criação — nada fica só anotado).
+ */
+export async function dividirRealizadoEmParcial(
+  original: Lancamento,
+  campos: Partial<Lancamento> & Pick<Lancamento, 'valor'>,
+  dataVencimentoPrevisto?: string | null,
+): Promise<ResultadoDivisao> {
+  const valorDevido = Number(original.valor)
+  const valorPago = Math.min(Number(campos.valor), valorDevido)
+  const saldo = valorDevido - valorPago
+  const quita = saldo <= TOLERANCIA
+
+  // (a) O original vira o PAGO pelo valor pago.
+  const { data: pago, error: erroUpdate } = await (supabase.from('lancamentos') as any)
+    .update({
+      ...campos,
+      valor: Number(valorPago.toFixed(2)),
+      status: 'realizado',
+      valor_pago: null,
+    })
+    .eq('id', original.id)
+    .select()
+    .single()
+  if (erroUpdate) throw erroUpdate
+  const pagoAtualizado = pago as Lancamento
+
+  if (quita) return { pago: pagoAtualizado, previsto: null }
+
+  // (b) Novo PREVISTO pelo saldo, vinculado ao pago.
+  const { data: previsto, error: erroPrevisto } = await (supabase.from('lancamentos') as any)
+    .insert({
+      financeiro_id: pagoAtualizado.financeiro_id,
+      conta_id: pagoAtualizado.conta_id,
+      plano_conta_id: pagoAtualizado.plano_conta_id,
+      tipo: pagoAtualizado.tipo,
+      valor: Number(saldo.toFixed(2)),
+      data: dataVencimentoPrevisto || pagoAtualizado.data,
+      data_vencimento: dataVencimentoPrevisto || pagoAtualizado.data_vencimento || null,
+      descricao: pagoAtualizado.descricao,
+      status: 'previsto',
+      contraparte: pagoAtualizado.contraparte,
+      documento: pagoAtualizado.documento,
+      observacao: pagoAtualizado.observacao,
+      conciliado: false,
+      lancamento_origem_id: pagoAtualizado.id,
+      user_id: pagoAtualizado.user_id,
+    })
+    .select()
+    .single()
+  if (erroPrevisto) throw erroPrevisto
+  return { pago: pagoAtualizado, previsto: previsto as Lancamento }
+}
+
 /** Excluir o pago deve avisar sobre o vinculado — monta a mensagem. */
 export function avisoExclusaoVinculado(lancamento: Lancamento, todos: Lancamento[]): string | null {
   // Pagos: avisa se existe previsto vinculado (direto ou cadeia)
