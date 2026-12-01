@@ -2,7 +2,7 @@ import React, { useState, useEffect, useMemo } from 'react'
 import { FinanceiroService } from '@/services/financeiro'
 import { Financeiro, ContaBancaria, Lancamento, FechamentoFinanceiroView } from '@/types/financeiro'
 import { formatCurrency } from '@/lib/formatters'
-import { saldoDevedorLancamento } from '@/lib/saldoDevedor'
+import { saldosDevedoresDaObrigacao } from '@/lib/saldoDevedor'
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
@@ -93,16 +93,15 @@ export default function FechamentoPage() {
     const totalAReceber = titulosAReceber.reduce((acc, l) => acc + Number(l.valor), 0)
     const totalAPagar = titulosAPagar.reduce((acc, l) => acc + Number(l.valor), 0)
 
-    // Saldos devedores de pagamentos parciais (despesas pagas a menos)
-    const saldosDevedores = lcs
-      .filter((l) => l.tipo === 'debito' && saldoDevedorLancamento(l) > 0)
-      .map((l) => ({
-        id: l.id,
-        descricao: l.descricao,
-        valorPago: Number(l.valor_pago),
-        valorDevido: Number(l.valor),
-        saldo: saldoDevedorLancamento(l),
-      }))
+    // Saldos devedores de pagamentos parciais — fonte NOVA (v0.0.119): o
+    // lançamento PREVISTO restante da cadeia vinculada (lancamento_origem_id).
+    const saldosDevedores = saldosDevedoresDaObrigacao(lcs).map((s) => ({
+      id: s.id,
+      descricao: s.descricao,
+      valorPago: s.valorPago,
+      valorDevido: s.valorDevido,
+      saldo: s.saldo,
+    }))
     const totalSaldosDevedores = saldosDevedores.reduce((acc, s) => acc + s.saldo, 0)
 
     return {

@@ -149,7 +149,16 @@ import { InputValor, InputData, InputDigitos } from '@/components/MaskedInputs'
 import { parseValorBR, numeroParaMoedaInput } from '@/lib/masks'
 import { RecebiveisSemData } from '@/components/RecebiveisSemData'
 import { LancamentoRecorrente } from '@/types/financeiro'
-import { saldoDevedorLancamento } from '@/lib/saldoDevedor'
+import {
+  saldoDevedorLancamento,
+  saldosDevedoresDaObrigacao,
+  isPrevistoSaldo,
+  totalPagoVinculado,
+  type SaldoDevedorObrigacao,
+} from '@/lib/saldoDevedor'
+import { dividirDespesaParcial, avisoExclusaoVinculado } from '@/lib/pagamentoParcial'
+import { DialogoRegistrarPagamento } from '@/components/DialogoRegistrarPagamento'
+import { BanknoteIcon } from 'lucide-react'
 
 export default function LancamentosPage() {
   const { toast } = useToast()
@@ -206,6 +215,12 @@ export default function LancamentosPage() {
   // Observação da RECORRÊNCIA (coluna observacao de lancamentos_recorrentes):
   // distinta da observação do lançamento avulso; aparece na Projeção Anual.
   const [observacaoRecorrente, setObservacaoRecorrente] = useState('')
+
+  // Pagamento parcial REAL (v0.0.119): diálogo "Registrar pagamento" na linha
+  // do lançamento PREVISTO vinculado (saldo devedor) — paga parcial sem abrir
+  // o formulário; pagamentos múltiplos acumulam até quitar.
+  const [previstoPagamento, setPrevistoPagamento] = useState<Lancamento | null>(null)
+  const [dialogoPagamentoAberto, setDialogoPagamentoAberto] = useState(false)
 
   // Acordeão de Recorrência do Passo 3: recolhida por padrão (resumo visível);
   // abre ao clicar ou já vem aberta quando o usuário está editando um recorrente.
@@ -732,10 +747,12 @@ export default function LancamentosPage() {
       return
     }
 
-    // Pagamento parcial: valor pago informado só vale para despesa (débito).
-    // Pago o cheio (ou mais) → lançamento quitado, valor_pago fica NULL.
+    // Pagamento parcial REAL: valor pago informado só vale para despesa (débito)
+    // AVULSA em modo criação. Pago o cheio (ou mais) → lançamento único quitado.
+    // Pago MENOS → divisão em DOIS lançamentos (serviço dividirDespesaParcial).
+    const ehAvulsoDebito = tipoLancamento === 'debito' && !editandoRecorrenteId
     let valorPagoNum: number | null = null
-    if (tipoLancamento === 'debito' && !editandoRecorrenteId && valorPago.trim() !== '') {
+    if (ehAvulsoDebito && valorPago.trim() !== '') {
       const vp = parseValorBR(valorPago)
       if (isNaN(vp) || vp <= 0) {
         setFormError('Informe um valor pago válido (maior que zero).')
@@ -743,6 +760,8 @@ export default function LancamentosPage() {
       }
       if (vp < valorNum) valorPagoNum = vp
     }
+    const dividir =
+      ehAvulsoDebito && !!valorPagoNum && !editandoId && statusLancamento === 'realizado'
 
     // Validação da recorrência parcelada
     const nParcelas = tipoRecorrencia === 'parcelada' ? parseInt(totalParcelas, 10) : 0
@@ -754,6 +773,62 @@ export default function LancamentosPage() {
     try {
       setSaving(true)
       marcarAlteracaoLocal()
+
+      // DIVISÃO REAL (pagamento parcial): cria o PAGO pelo valor pago e o
+      // PREVISTO pelo saldo restante, vinculado — sem passar pelo fluxo comum.
+      if (dividir) {
+        const criados = await dividirDespesaParcial({
+          base: {
+            financeiro_id: selectedFinId,
+            conta_id: selectedContaId,
+            plano_conta_id: selectedPlanoId,
+            tipo: 'debito',
+            valor: valorNum,
+            data: dataLancamento,
+            data_vencimento: dataVencimento || null,
+            descricao: descricao.trim(),
+            status: 'realizado',
+            contraparte: contraparte.trim() || null,
+            documento: documento.trim() || null,
+            observacao: observacao.trim() || null,
+            conciliado: false,
+          },
+          valorPago: valorPagoNum!,
+          dataVencimentoPrevisto: dataVencimento || dataLancamento,
+        })
+        try {
+          await conciliarAposSalvar(criados.pago)
+        } catch (errConc: any) {
+          console.error('Erro na conciliação automática:', errConc)
+          toast({
+            variant: 'destructive',
+            title: 'Não foi possível conciliar automaticamente',
+            description: errConc.message,
+            duration: 5000,
+          })
+        }
+        toast({
+          title: 'Pagamento parcial registrado!',
+          description: criados.previsto
+            ? `Pago ${formatCurrency(valorPagoNum!)} — saldo devedor de ${formatCurrency(
+                Number(criados.previsto.valor),
+              )} ficou como previsto vinculado (editável na linha).`
+            : `Pagamento de ${formatCurrency(valorPagoNum!)} registrado.`,
+        })
+        // Limpa o formulário (mantém o financeiro para lançar em sequência)
+        setDescricao('')
+        setValor('')
+        setValorPago('')
+        setContraparte('')
+        setErroContraparte(null)
+        setDocumento('')
+        setObservacao('')
+        setDataVencimento('')
+        setStatusLancamento('realizado')
+        const novosLcs = await FinanceiroService.getLancamentos()
+        setLancamentos(novosLcs)
+        return
+      }
 
       // MODO EDIÇÃO DE RECORRENTE: atualiza a programação (sem criar lançamento).
       // dia_mes vem do dia da data informada; em modo contínuo limpa total_parcelas.
@@ -792,7 +867,11 @@ export default function LancamentosPage() {
           plano_conta_id: selectedPlanoId,
           tipo: tipoLancamento,
           valor: valorNum,
-          valor_pago: valorPagoNum,
+          // Edição não divide: mantém o legado; valor_pago limpa se quitado
+          valor_pago:
+            valorPagoNum != null && valorPagoNum >= valorNum
+              ? null
+              : (original?.valor_pago ?? null),
           data: dataLancamento,
           data_vencimento: dataVencimento || null,
           descricao: descricao.trim(),
@@ -845,7 +924,8 @@ export default function LancamentosPage() {
         plano_conta_id: selectedPlanoId,
         tipo: tipoLancamento,
         valor: valorNum,
-        valor_pago: valorPagoNum,
+        // Divisão real: o parcial virou DOIS lançamentos acima; aqui nunca anota
+        valor_pago: null,
         data: dataLancamento,
         data_vencimento: dataVencimento || null,
         descricao: descricao.trim(),
@@ -932,14 +1012,25 @@ export default function LancamentosPage() {
   }
 
   const handleExcluirLancamento = async (id: string) => {
-    if (!window.confirm('Deseja realmente excluir este lançamento?')) return
+    const alvo = lancamentos.find((l) => l.id === id)
+    const aviso = alvo ? avisoExclusaoVinculado(alvo, lancamentos) : null
+    if (
+      !window.confirm(
+        aviso
+          ? `${aviso}\n\nDeseja realmente excluir este lançamento?`
+          : 'Deseja realmente excluir este lançamento?',
+      )
+    )
+      return
     try {
       marcarAlteracaoLocal()
       await FinanceiroService.deleteLancamento(id)
       setLancamentos((prev) => prev.filter((l) => l.id !== id))
       toast({
         title: 'Lançamento excluído',
-        description: 'Registro removido com sucesso.',
+        description: aviso
+          ? 'Registro removido; os vinculados continuam na lista.'
+          : 'Registro removido com sucesso.',
       })
     } catch (err: any) {
       toast({
@@ -949,6 +1040,19 @@ export default function LancamentosPage() {
       })
     }
   }
+
+  // Pagamento parcial pela LINHA do previsto (botão "Registrar pagamento").
+  const abrirDialogoPagamento = useCallback((l: Lancamento) => {
+    setPrevistoPagamento(l)
+    setDialogoPagamentoAberto(true)
+  }, [])
+
+  // Após registrar pagamento pela linha: recarrega a listagem.
+  const aposRegistrarPagamento = useCallback(async () => {
+    marcarAlteracaoLocal()
+    const novosLcs = await FinanceiroService.getLancamentos()
+    setLancamentos(novosLcs)
+  }, [marcarAlteracaoLocal])
 
   // Exclui um RECORRENTE (após confirmação no AlertDialog da Projeção Anual):
   // remove a programação; as ocorrências futuras saem da projeção e do Fluxo
@@ -2636,16 +2740,37 @@ export default function LancamentosPage() {
                                         </span>
                                       )}
                                       {item.tipo === 'debito' &&
-                                        saldoDevedorLancamento(item) > 0 && (
+                                        item.status === 'previsto' &&
+                                        isPrevistoSaldo(item) && (
                                           <span
                                             className="inline-flex items-center gap-1 rounded-full border border-[#FFB020]/40 bg-[#FFB020]/10 px-2 py-0.5 text-[10px] font-bold text-[#FFB020]"
                                             title="Pagamento parcial: falta quitar o saldo devedor"
                                           >
                                             <AlertTriangle className="w-3 h-3" aria-hidden="true" />
-                                            Pago {formatCurrency(
-                                              Number(item.valor_pago as number),
-                                            )}{' '}
-                                            de {formatCurrency(Number(item.valor))} (saldo{' '}
+                                            {(() => {
+                                              const pago = totalPagoVinculado(item, lancamentos)
+                                              const saldo = Number(item.valor)
+                                              return (
+                                                <>
+                                                  Pago {formatCurrency(pago)} de{' '}
+                                                  {formatCurrency(pago + saldo)} (saldo{' '}
+                                                  {formatCurrency(saldo)})
+                                                </>
+                                              )
+                                            })()}
+                                          </span>
+                                        )}
+                                      {item.tipo === 'debito' &&
+                                        item.status === 'realizado' &&
+                                        item.valor_pago != null &&
+                                        saldoDevedorLancamento(item) > 0 && (
+                                          <span
+                                            className="inline-flex items-center gap-1 rounded-full border border-[#FFB020]/40 bg-[#FFB020]/10 px-2 py-0.5 text-[10px] font-bold text-[#FFB020]"
+                                            title="Pagamento parcial (legado): falta quitar o saldo devedor"
+                                          >
+                                            <AlertTriangle className="w-3 h-3" aria-hidden="true" />
+                                            Pago {formatCurrency(Number(item.valor_pago))} de{' '}
+                                            {formatCurrency(Number(item.valor))} (saldo{' '}
                                             {formatCurrency(saldoDevedorLancamento(item))})
                                           </span>
                                         )}
@@ -2828,13 +2953,28 @@ export default function LancamentosPage() {
                                     {isCredito ? '+' : '-'} {formatCurrency(item.valor)}
                                   </>
                                 )}
-                                {saldoDevedorLancamento(item) > 0 && (
-                                  <div className="mt-0.5 font-sans text-[10px] font-semibold text-amber-400">
-                                    Pago {formatCurrency(Number(item.valor_pago))} de{' '}
-                                    {formatCurrency(item.valor)} (saldo{' '}
-                                    {formatCurrency(saldoDevedorLancamento(item))})
-                                  </div>
-                                )}
+                                {item.status === 'previsto' &&
+                                  isPrevistoSaldo(item) &&
+                                  (() => {
+                                    const pago = totalPagoVinculado(item, lancamentos)
+                                    const saldo = Number(item.valor)
+                                    return (
+                                      <div className="mt-0.5 font-sans text-[10px] font-semibold text-amber-400">
+                                        Pago {formatCurrency(pago)} de{' '}
+                                        {formatCurrency(pago + saldo)} (saldo{' '}
+                                        {formatCurrency(saldo)})
+                                      </div>
+                                    )
+                                  })()}
+                                {item.status === 'realizado' &&
+                                  item.valor_pago != null &&
+                                  saldoDevedorLancamento(item) > 0 && (
+                                    <div className="mt-0.5 font-sans text-[10px] font-semibold text-amber-400">
+                                      Pago {formatCurrency(Number(item.valor_pago))} de{' '}
+                                      {formatCurrency(Number(item.valor))} (saldo{' '}
+                                      {formatCurrency(saldoDevedorLancamento(item))})
+                                    </div>
+                                  )}
                               </td>
                               {/* AÇÕES RÁPIDAS na linha: editar, duplicar e excluir direto —
                             sem menu escondido. */}
@@ -2842,6 +2982,19 @@ export default function LancamentosPage() {
                                 <div className="inline-flex items-center gap-1">
                                   {podeEditarInline(item) ? (
                                     <>
+                                      {item.tipo === 'debito' &&
+                                        item.status === 'previsto' &&
+                                        isPrevistoSaldo(item) && (
+                                          <button
+                                            type="button"
+                                            onClick={() => abrirDialogoPagamento(item)}
+                                            title="Registrar pagamento parcial deste saldo devedor"
+                                            aria-label={`Registrar pagamento de ${item.descricao || item.data} (saldo ${formatCurrency(Number(item.valor))})`}
+                                            className="p-1.5 text-gray-400 hover:text-[#FFB020] hover:bg-[#FFB020]/10 rounded transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FFB020]/60"
+                                          >
+                                            <BanknoteIcon className="w-4 h-4" />
+                                          </button>
+                                        )}
                                       <button
                                         onClick={() => iniciarEdicao(item)}
                                         title="Editar Lançamento"
@@ -3315,6 +3468,15 @@ export default function LancamentosPage() {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+
+      {/* REGISTRAR PAGAMENTO parcial na linha do previsto (saldo devedor) */}
+      <DialogoRegistrarPagamento
+        aberto={dialogoPagamentoAberto}
+        onOpenChange={setDialogoPagamentoAberto}
+        previsto={previstoPagamento}
+        todosLancamentos={lancamentos}
+        onSucesso={aposRegistrarPagamento}
+      />
     </div>
   )
 }

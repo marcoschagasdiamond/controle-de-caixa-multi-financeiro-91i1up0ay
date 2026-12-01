@@ -14,7 +14,7 @@ import {
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
 import { InputValor, InputData } from '@/components/MaskedInputs'
-import { parseValorBR } from '@/lib/masks'
+import { parseValorBR, numeroParaMoedaInput } from '@/lib/masks'
 import { registrarPagamentoParcial, pagamentosDaObrigacao } from '@/lib/pagamentoParcial'
 import { formatCurrency, formatDateBR, getTodayISODate } from '@/lib/formatters'
 import { toast } from '@/hooks/use-toast'
@@ -41,7 +41,8 @@ export function DialogoRegistrarPagamento({
 
   useEffect(() => {
     if (aberto && previsto) {
-      setValor(String(previsto.valor))
+      // InputValor espera moeda BR mascarada (ex.: "760,00")
+      setValor(numeroParaMoedaInput(Number(previsto.valor)))
       setData(getTodayISODate())
     }
   }, [aberto, previsto])
