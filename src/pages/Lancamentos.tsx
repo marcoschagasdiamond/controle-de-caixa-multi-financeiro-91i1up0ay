@@ -768,12 +768,14 @@ export default function LancamentosPage() {
     const originalEmEdicao = editandoId
       ? (lancamentos.find((l) => l.id === editandoId) ?? null)
       : null
-    const dividir = !!valorPagoNum && (editandoId ? !!originalEmEdicao : statusLancamento === 'realizado')
+    const dividir =
+      !!valorPagoNum && (editandoId ? !!originalEmEdicao : statusLancamento === 'realizado')
     // Em edição, o valor pago é registrado sobre o SALDO que resta (o previsto
     // continua com o valor total da obrigação até a divisão).
-    const valorPagoEfetivo = dividir && originalEmEdicao
-      ? Math.min(valorPagoNum!, Number(originalEmEdicao.valor))
-      : valorPagoNum
+    const valorPagoEfetivo =
+      dividir && originalEmEdicao
+        ? Math.min(valorPagoNum!, Number(originalEmEdicao.valor))
+        : valorPagoNum
 
     // Validação da recorrência parcelada
     const nParcelas = tipoRecorrencia === 'parcelada' ? parseInt(totalParcelas, 10) : 0
@@ -898,6 +900,7 @@ export default function LancamentosPage() {
               extrato_item_id: original.extrato_item_id ?? null,
             },
             dataVencimento || dataLancamento,
+            valorPagoEfetivo,
           )
           try {
             await conciliarAposSalvar(criados.pago)

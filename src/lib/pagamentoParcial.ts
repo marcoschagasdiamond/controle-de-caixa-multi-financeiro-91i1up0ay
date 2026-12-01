@@ -157,9 +157,16 @@ export async function dividirRealizadoEmParcial(
   original: Lancamento,
   campos: Partial<Lancamento> & Pick<Lancamento, 'valor'>,
   dataVencimentoPrevisto?: string | null,
+  valorPagoInformado?: number | null,
 ): Promise<ResultadoDivisao> {
-  const valorDevido = Number(original.valor)
-  const valorPago = Math.min(Number(campos.valor), valorDevido)
+  // O VALOR PAGO INFORMADO no formulário é quem manda (bug 0.0.121: era
+  // recalculado de campos.valor — sempre o total — e a divisão nunca acontecia).
+  // Sem valor informado, presume pagamento integral (quitação).
+  const valorDevido = Number(campos.valor)
+  const valorPago =
+    valorPagoInformado != null && Number(valorPagoInformado) > 0
+      ? Math.min(Number(valorPagoInformado), valorDevido)
+      : valorDevido
   const saldo = valorDevido - valorPago
   const quita = saldo <= TOLERANCIA
 
