@@ -101,9 +101,13 @@ export interface Lancamento {
   observacao?: string | null
   conciliado: boolean
   extrato_item_id?: string | null
-  // Pagamento parcial: valor efetivamente pago quando menor que o valor devido.
-  // NULL = quitado/integral. Saldo devedor = valor - valor_pago quando valor_pago < valor.
+  // Pagamento parcial (legado v0.0.118): valor anotado; manter para não quebrar
+  // dados antigos. NOVO (v0.0.119): a divisão é REAL — o previsto restante é um
+  // lançamento que aponta para o pago/previsto anterior via lancamento_origem_id.
   valor_pago?: number | null
+  // Vínculo do pagamento parcial REAL: no previsto, aponta para a origem
+  // (o pago ou o previsto anterior); NULL = lançamento comum.
+  lancamento_origem_id?: string | null
   created_at?: string
   updated_at?: string
 }
