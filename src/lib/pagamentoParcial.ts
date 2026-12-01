@@ -57,7 +57,7 @@ export async function dividirDespesaParcial(payload: {
       valor_pago: null,
       lancamento_origem_id: (pago as Lancamento).id,
       data: payload.dataVencimentoPrevisto || payload.base.data,
-      data_vencimento: payload.dataVencimentoPrevisto || payload.base.data_vencimento ?? null,
+      data_vencimento: payload.dataVencimentoPrevisto || (payload.base.data_vencimento ?? null),
       conciliado: false,
       extrato_item_id: null,
       user_id: user.id,
@@ -125,9 +125,7 @@ export async function registrarPagamentoParcial(
 
   if (quita) {
     // Quitou: o previsto sai da lista (excluído) — a dívida virou pagamentos.
-    const { error } = await (supabase.from('lancamentos') as any)
-      .delete()
-      .eq('id', atual.id)
+    const { error } = await (supabase.from('lancamentos') as any).delete().eq('id', atual.id)
     if (error) throw error
     return { pago: pago as Lancamento, previsto: null }
   }
@@ -139,7 +137,7 @@ export async function registrarPagamentoParcial(
     .update({
       valor: Number(saldo.toFixed(2)),
       lancamento_origem_id: (pago as Lancamento).id,
-      data: previsto.data ?? atual.data,
+      data: atual.data,
     })
     .eq('id', atual.id)
     .select()
@@ -150,10 +148,7 @@ export async function registrarPagamentoParcial(
 }
 
 /** Excluir o pago deve avisar sobre o vinculado — monta a mensagem. */
-export function avisoExclusaoVinculado(
-  lancamento: Lancamento,
-  todos: Lancamento[],
-): string | null {
+export function avisoExclusaoVinculado(lancamento: Lancamento, todos: Lancamento[]): string | null {
   // Pagos: avisa se existe previsto vinculado (direto ou cadeia)
   if (lancamento.status === 'realizado') {
     const previsto = todos.find(
@@ -162,7 +157,10 @@ export function avisoExclusaoVinculado(
     if (previsto) {
       return `Este pagamento tem um saldo previsto vinculado ("${previsto.descricao}" de ${Number(
         previsto.valor,
-      ).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}). Excluir o pagamento NÃO exclui o previsto.`
+      ).toLocaleString('pt-BR', {
+        style: 'currency',
+        currency: 'BRL',
+      })}). Excluir o pagamento NÃO exclui o previsto.`
     }
     return null
   }
