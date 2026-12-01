@@ -149,6 +149,7 @@ import { InputValor, InputData, InputDigitos } from '@/components/MaskedInputs'
 import { parseValorBR, numeroParaMoedaInput } from '@/lib/masks'
 import { RecebiveisSemData } from '@/components/RecebiveisSemData'
 import { LancamentoRecorrente } from '@/types/financeiro'
+import { saldoDevedorLancamento } from '@/lib/saldoDevedor'
 
 export default function LancamentosPage() {
   const { toast } = useToast()
@@ -183,6 +184,8 @@ export default function LancamentosPage() {
   // Passo 3: Campos do Formulário
   const [descricao, setDescricao] = useState('')
   const [valor, setValor] = useState('')
+  // Pagamento parcial (despesa): valor efetivamente pago quando menor que o devido
+  const [valorPago, setValorPago] = useState('')
   const [dataLancamento, setDataLancamento] = useState(getTodayISODate())
   // Vencimento (opcional): data prevista; a Data acima é a do pagamento/recebimento
   const [dataVencimento, setDataVencimento] = useState('')
@@ -218,6 +221,15 @@ export default function LancamentosPage() {
     const v = parseValorBR(valor)
     return isNaN(v) ? 0 : v
   }, [valor])
+
+  // Prévia do saldo devedor enquanto digita (só despesa com valor pago menor)
+  const saldoDevedorPrevisto = useMemo(() => {
+    const v = parseValorBR(valor)
+    if (tipoLancamento !== 'debito' || isNaN(v) || v <= 0) return null
+    const vp = parseValorBR(valorPago)
+    if (isNaN(vp) || vp <= 0 || vp >= v) return null
+    return v - vp
+  }, [valor, valorPago, tipoLancamento])
 
   const parcelaInfo = useMemo(() => {
     if (tipoRecorrencia !== 'parcelada') return null
@@ -560,6 +572,11 @@ export default function LancamentosPage() {
     setTipoLancamento(l.tipo)
     setDescricao(l.descricao)
     setValor(numeroParaMoedaInput(l.valor))
+    setValorPago(
+      l.valor_pago != null && l.valor_pago < Number(l.valor)
+        ? numeroParaMoedaInput(l.valor_pago)
+        : '',
+    )
     setDataLancamento(l.data)
     setDataVencimento(l.data_vencimento || '')
     setStatusLancamento(l.status)
@@ -614,6 +631,7 @@ export default function LancamentosPage() {
     setFormTitle('Novo Lançamento em 3 Passos')
     setDescricao('')
     setValor('')
+    setValorPago('')
     setContraparte('')
     setDocumento('')
     setObservacao('')
@@ -714,6 +732,18 @@ export default function LancamentosPage() {
       return
     }
 
+    // Pagamento parcial: valor pago informado só vale para despesa (débito).
+    // Pago o cheio (ou mais) → lançamento quitado, valor_pago fica NULL.
+    let valorPagoNum: number | null = null
+    if (tipoLancamento === 'debito' && !editandoRecorrenteId && valorPago.trim() !== '') {
+      const vp = parseValorBR(valorPago)
+      if (isNaN(vp) || vp <= 0) {
+        setFormError('Informe um valor pago válido (maior que zero).')
+        return
+      }
+      if (vp < valorNum) valorPagoNum = vp
+    }
+
     // Validação da recorrência parcelada
     const nParcelas = tipoRecorrencia === 'parcelada' ? parseInt(totalParcelas, 10) : 0
     if (tipoRecorrencia === 'parcelada' && (isNaN(nParcelas) || nParcelas < 2)) {
@@ -762,6 +792,7 @@ export default function LancamentosPage() {
           plano_conta_id: selectedPlanoId,
           tipo: tipoLancamento,
           valor: valorNum,
+          valor_pago: valorPagoNum,
           data: dataLancamento,
           data_vencimento: dataVencimento || null,
           descricao: descricao.trim(),
@@ -814,6 +845,7 @@ export default function LancamentosPage() {
         plano_conta_id: selectedPlanoId,
         tipo: tipoLancamento,
         valor: valorNum,
+        valor_pago: valorPagoNum,
         data: dataLancamento,
         data_vencimento: dataVencimento || null,
         descricao: descricao.trim(),
@@ -949,6 +981,11 @@ export default function LancamentosPage() {
     setTipoLancamento(l.tipo)
     setDescricao(l.descricao)
     setValor(numeroParaMoedaInput(l.valor))
+    setValorPago(
+      l.valor_pago != null && l.valor_pago < Number(l.valor)
+        ? numeroParaMoedaInput(l.valor_pago)
+        : '',
+    )
     setDataLancamento(getTodayISODate())
     setDataVencimento(l.data_vencimento || '')
     setStatusLancamento(l.status)
@@ -1641,6 +1678,39 @@ export default function LancamentosPage() {
                     />
                   </div>
                 </div>
+
+                {/* Valor pago (opcional, despesa): pagamento parcial da dívida.
+                    O lançamento grava o VALOR DEVIDO; valor_pago guarda o efetivamente pago. */}
+                {tipoLancamento === 'debito' && !editandoRecorrenteId && (
+                  <div className="space-y-1.5">
+                    <Label
+                      htmlFor="lanc-valor-pago"
+                      className="text-xs text-gray-400 flex items-center gap-1.5"
+                    >
+                      <Wallet className="w-3.5 h-3.5 text-gray-500" />
+                      Valor pago
+                      <span className="text-[10px] uppercase tracking-wide text-gray-500">
+                        opcional
+                      </span>
+                    </Label>
+                    <InputValor
+                      id="lanc-valor-pago"
+                      value={valorPago}
+                      onValueChange={setValorPago}
+                      prefixo={false}
+                      placeholder="0,00"
+                      className="bg-[#141A22] border-2 border-[#2A3441] text-white h-11 rounded-lg focus-visible:border-[#00D68F] focus-visible:ring-[#00D68F]/25"
+                    />
+                    <p className="text-[10px] text-gray-500">
+                      Menor que o valor? O restante fica como saldo devedor.
+                    </p>
+                    {saldoDevedorPrevisto != null && (
+                      <p className="text-[11px] font-bold text-[#FFB020]" role="status">
+                        Saldo devedor: {formatCurrency(saldoDevedorPrevisto)}
+                      </p>
+                    )}
+                  </div>
+                )}
 
                 {/* Data do pagamento/recebimento (padrão hoje) */}
                 <div className="space-y-1.5">
@@ -2565,6 +2635,20 @@ export default function LancamentosPage() {
                                           Conciliado
                                         </span>
                                       )}
+                                      {item.tipo === 'debito' &&
+                                        saldoDevedorLancamento(item) > 0 && (
+                                          <span
+                                            className="inline-flex items-center gap-1 rounded-full border border-[#FFB020]/40 bg-[#FFB020]/10 px-2 py-0.5 text-[10px] font-bold text-[#FFB020]"
+                                            title="Pagamento parcial: falta quitar o saldo devedor"
+                                          >
+                                            <AlertTriangle className="w-3 h-3" aria-hidden="true" />
+                                            Pago {formatCurrency(
+                                              Number(item.valor_pago as number),
+                                            )}{' '}
+                                            de {formatCurrency(Number(item.valor))} (saldo{' '}
+                                            {formatCurrency(saldoDevedorLancamento(item))})
+                                          </span>
+                                        )}
                                       {item.contraparte && (
                                         <span className="text-gray-400">
                                           ·{' '}
@@ -2743,6 +2827,13 @@ export default function LancamentosPage() {
                                   <>
                                     {isCredito ? '+' : '-'} {formatCurrency(item.valor)}
                                   </>
+                                )}
+                                {saldoDevedorLancamento(item) > 0 && (
+                                  <div className="mt-0.5 font-sans text-[10px] font-semibold text-amber-400">
+                                    Pago {formatCurrency(Number(item.valor_pago))} de{' '}
+                                    {formatCurrency(item.valor)} (saldo{' '}
+                                    {formatCurrency(saldoDevedorLancamento(item))})
+                                  </div>
                                 )}
                               </td>
                               {/* AÇÕES RÁPIDAS na linha: editar, duplicar e excluir direto —

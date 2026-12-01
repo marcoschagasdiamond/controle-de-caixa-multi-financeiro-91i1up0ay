@@ -2,6 +2,7 @@ import React, { useState, useEffect, useMemo } from 'react'
 import { FinanceiroService } from '@/services/financeiro'
 import { Financeiro, ContaBancaria, Lancamento, FechamentoFinanceiroView } from '@/types/financeiro'
 import { formatCurrency } from '@/lib/formatters'
+import { saldoDevedorLancamento } from '@/lib/saldoDevedor'
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
@@ -9,6 +10,7 @@ import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs'
 import {
   FileText,
   Printer,
+  Wallet,
   Building2,
   DollarSign,
   ArrowUpRight,
@@ -91,6 +93,18 @@ export default function FechamentoPage() {
     const totalAReceber = titulosAReceber.reduce((acc, l) => acc + Number(l.valor), 0)
     const totalAPagar = titulosAPagar.reduce((acc, l) => acc + Number(l.valor), 0)
 
+    // Saldos devedores de pagamentos parciais (despesas pagas a menos)
+    const saldosDevedores = lcs
+      .filter((l) => l.tipo === 'debito' && saldoDevedorLancamento(l) > 0)
+      .map((l) => ({
+        id: l.id,
+        descricao: l.descricao,
+        valorPago: Number(l.valor_pago),
+        valorDevido: Number(l.valor),
+        saldo: saldoDevedorLancamento(l),
+      }))
+    const totalSaldosDevedores = saldosDevedores.reduce((acc, s) => acc + s.saldo, 0)
+
     return {
       fin,
       contas: contasFin,
@@ -103,6 +117,8 @@ export default function FechamentoPage() {
       titulosAPagar,
       totalAReceber,
       totalAPagar,
+      saldosDevedores,
+      totalSaldosDevedores,
     }
   }
 
@@ -370,6 +386,46 @@ export default function FechamentoPage() {
                     </CardContent>
                   </Card>
                 </div>
+
+                {/* SALDOS DEVEDORES DE PAGAMENTOS PARCIAIS */}
+                <Card className="bg-[#141A22] border-[#FFB020]/40 text-white print:border-[#FFB020]/60">
+                  <CardHeader className="pb-3 border-b border-[#232B36] flex flex-row items-center justify-between">
+                    <CardTitle className="text-sm font-bold text-white flex items-center gap-2">
+                      <Wallet className="w-4 h-4 text-[#FFB020]" />
+                      Saldos devedores de pagamentos parciais
+                    </CardTitle>
+                    <Badge className="bg-[#FFB020]/20 text-[#FFB020] font-mono">
+                      {formatCurrency(d.totalSaldosDevedores)}
+                    </Badge>
+                  </CardHeader>
+                  <CardContent className="p-0 max-h-56 overflow-y-auto">
+                    {d.saldosDevedores.length === 0 ? (
+                      <div className="p-4 text-xs text-gray-500 text-center">
+                        Nenhum pagamento parcial em aberto neste financeiro.
+                      </div>
+                    ) : (
+                      <div className="divide-y divide-[#232B36]">
+                        {d.saldosDevedores.map((s) => (
+                          <div
+                            key={s.id}
+                            className="p-2.5 flex items-center justify-between text-xs"
+                          >
+                            <div>
+                              <span className="font-medium text-white">{s.descricao}</span>
+                              <span className="text-[10px] text-gray-400 block font-mono">
+                                Pago {formatCurrency(s.valorPago)} de{' '}
+                                {formatCurrency(s.valorDevido)}
+                              </span>
+                            </div>
+                            <span className="font-mono font-bold text-[#FFB020]">
+                              Saldo {formatCurrency(s.saldo)}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </CardContent>
+                </Card>
               </TabsContent>
             )
           })}

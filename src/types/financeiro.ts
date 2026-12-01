@@ -101,6 +101,9 @@ export interface Lancamento {
   observacao?: string | null
   conciliado: boolean
   extrato_item_id?: string | null
+  // Pagamento parcial: valor efetivamente pago quando menor que o valor devido.
+  // NULL = quitado/integral. Saldo devedor = valor - valor_pago quando valor_pago < valor.
+  valor_pago?: number | null
   created_at?: string
   updated_at?: string
 }
