@@ -7,13 +7,15 @@
 // Visual: fundo #0B0F14, cards #141A22, bordas #232B36/#2A3441, verde
 // #00D68F, vermelho #FF5C5C, anel de foco ring-[#00D68F]/25.
 // =====================================================================
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { toast } from '@/hooks/use-toast'
 import { useAcessoFinanceiros } from '@/hooks/use-acesso-financeiros'
 import { useAuth } from '@/hooks/use-auth'
 import { useRevalidacaoPeriodica } from '@/hooks/use-revalidacao-periodica'
 
 import { PatrimonioService } from '@/services/patrimonio'
+import { PatrimonioAnexosService, type PatrimonioBemAnexo } from '@/services/patrimonioAnexos'
+import BlocoAnexosBem, { type AnexoPendente } from '@/components/BlocoAnexosBem'
 import DialogoVenderBem from '@/components/DialogoVenderBem'
 import { FinanceiroService } from '@/services/financeiro'
 import type { ContaBancaria } from '@/types/financeiro'
@@ -182,6 +184,11 @@ export default function PatrimonioPage({
   const [form, setForm] = useState<FormBem>(FORM_VAZIO())
   const [salvando, setSalvando] = useState(false)
 
+  // Anexos do bem em edição (gravados) e fila local do bem novo
+  const [anexosAbertos, setAnexosAbertos] = useState<PatrimonioBemAnexo[]>([])
+  const [pendentesAnexo, setPendentesAnexo] = useState<AnexoPendente[]>([])
+  const anexosCarregando = useRef(false)
+
   // Excluir
   const [excluir, setExcluir] = useState<PatrimonioBem | null>(null)
   const [excluindo, setExcluindo] = useState(false)
@@ -269,9 +276,70 @@ export default function PatrimonioPage({
 
   const nomeFinanceiro = (id: string) => financeiros.find((f) => f.id === id)?.nome || '-'
 
+  // ---- Anexos -------------------------------------------------------
+  const limparAnexos = () => {
+    setAnexosAbertos([])
+    setPendentesAnexo([])
+  }
+
+  const aoAddPendentes = (arquivos: File[]) => {
+    setPendentesAnexo((ps) => [
+      ...ps,
+      ...arquivos.map((arquivo) => ({
+        id: crypto.randomUUID(),
+        arquivo,
+      })),
+    ])
+  }
+
+  const aoRemoverPendente = (id: string) => {
+    setPendentesAnexo((ps) => ps.filter((p) => p.id !== id))
+  }
+
+  const carregarAnexos = async (bemId: string) => {
+    anexosCarregando.current = true
+    try {
+      const lista = await PatrimonioAnexosService.listar(bemId)
+      setAnexosAbertos(lista)
+    } catch {
+      setAnexosAbertos([])
+    } finally {
+      anexosCarregando.current = false
+    }
+  }
+
+  const aoAnexoEnviado = (anexo: PatrimonioBemAnexo) => {
+    setAnexosAbertos((as) => [...as, anexo])
+  }
+
+  const aoAnexoExcluido = (id: string) => {
+    setAnexosAbertos((as) => as.filter((a) => a.id !== id))
+  }
+
+  // Bem novo: sobe a fila local depois do cadastro (falhas individuais
+  // avisam, mas não desfazem o cadastro do bem).
+  const enviarPendentes = async (bemId: string) => {
+    if (pendentesAnexo.length === 0) return
+    const fila = pendentesAnexo
+    setPendentesAnexo([])
+    for (const item of fila) {
+      try {
+        const anexo = await PatrimonioAnexosService.enviar(bemId, item.arquivo)
+        setAnexosAbertos((as) => [...as, anexo])
+      } catch (e) {
+        toast({
+          title: `Anexo "${item.arquivo.name}" não enviado`,
+          description: String(e?.message || e),
+          variant: 'destructive',
+        })
+      }
+    }
+  }
+
   const abrirNova = () => {
     setEditandoId(null)
     setForm(FORM_VAZIO())
+    limparAnexos()
     setAberta(true)
   }
 
@@ -302,7 +370,10 @@ export default function PatrimonioPage({
       status: b.status,
       observacao: b.observacao || '',
     })
+    setPendentesAnexo([])
+    setAnexosAbertos([])
     setAberta(true)
+    void carregarAnexos(b.id)
   }
 
   const aoMudarTipo = (tipo: PatrimonioTipoBem) => {
@@ -364,6 +435,9 @@ export default function PatrimonioPage({
         const criado = await PatrimonioService.createBem(payload)
         setBens((bs) => [criado, ...bs])
         toast({ title: 'Bem cadastrado' })
+        // Anexos escolhidos antes do cadastro sobem agora (o bem precisa
+        // existir: o caminho no Storage e o metadado dependem do bem_id).
+        await enviarPendentes(criado.id)
       }
       setAberta(false)
     } catch (e) {
@@ -381,6 +455,9 @@ export default function PatrimonioPage({
     if (!excluir) return
     setExcluindo(true)
     try {
+      // Anexos: remove os objetos do Storage ANTES do bem (a policy do bucket
+      // valida o acesso via join com o bem; o CASCADE limpa os metadados).
+      await PatrimonioAnexosService.removerArquivosDoBem(excluir.id).catch(() => {})
       await PatrimonioService.deleteBem(excluir.id)
       setBens((bs) => bs.filter((b) => b.id !== excluir.id))
       toast({ title: 'Bem excluído' })
@@ -1133,6 +1210,18 @@ export default function PatrimonioPage({
                   className="bg-[#0B0F14] border-[#2A3441] text-white focus-visible:ring-[#00D68F]/25"
                 />
               </div>
+
+              {/* Anexos (PDF/imagens): upload na ficha, lista com download/excluir */}
+              <BlocoAnexosBem
+                bemId={editandoId}
+                anexos={anexosAbertos}
+                pendentes={pendentesAnexo}
+                onAddPendentes={aoAddPendentes}
+                onRemoverPendente={aoRemoverPendente}
+                onAnexoEnviado={aoAnexoEnviado}
+                onAnexoExcluido={aoAnexoExcluido}
+              />
+
               <DialogFooter className="md:col-span-2 mt-2">
                 <Button
                   type="button"
