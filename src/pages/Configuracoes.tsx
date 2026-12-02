@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react'
+import React, { Fragment, useState, useEffect, useMemo } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { FinanceiroService, TotalPorCategoria, PeriodoTotais } from '@/services/financeiro'
 import {
@@ -54,6 +54,11 @@ import { parseValorBR, numeroParaMoedaInput, documentoValido } from '@/lib/masks
 // InputValor mantém o estado como string mascarada ("1.234,56") —
 // parseFloat NÃO entende esse formato; usar parseValorBR ao salvar.
 const numeroDe = (s: string) => parseValorBR(s) || 0
+
+/** Soma dos saldos iniciais das contas de um grupo (negativo reflete) */
+function totalContasGrupo(contas: ContaBancaria[]): number {
+  return contas.reduce((acc, c) => acc + Number(c.saldo_inicial), 0)
+}
 
 // Chaves de persistência dos filtros no navegador
 const LS_FILTRO_CONTA_FIN = 'ccmf_filtro_conta_financeiro'
@@ -331,6 +336,31 @@ export default function ConfiguracoesPage() {
   const contasFixasFiltradas = contasFixas.filter(
     (cf) => filtroFixaFin === 'todos' || cf.financeiro_id === filtroFixaFin,
   )
+
+  // Contas AGRUPADAS por financeiro (empresa): nome do financeiro como título
+  // do grupo e as contas dele embaixo. A ordem segue a lista de financeiros
+  // (RLS já garante que só aparecem os liberados); contas de financeiro fora
+  // da lista (raro, ex. excluído) vão para o final como "Sem empresa".
+  const contasAgrupadas = useMemo(() => {
+    const porFin = new Map<string, ContaBancaria[]>()
+    for (const c of contasFiltradas) {
+      const lista = porFin.get(c.financeiro_id) || []
+      lista.push(c)
+      porFin.set(c.financeiro_id, lista)
+    }
+    const grupos: { financeiro: Financeiro | null; contas: ContaBancaria[] }[] = []
+    for (const f of financeiros) {
+      const lista = porFin.get(f.id)
+      if (lista?.length) {
+        grupos.push({ financeiro: f, contas: lista })
+        porFin.delete(f.id)
+      }
+    }
+    for (const [id, lista] of porFin) {
+      grupos.push({ financeiro: financeiros.find((f) => f.id === id) || null, contas: lista })
+    }
+    return grupos
+  }, [contasFiltradas, financeiros])
   // Busca do plano de contas: filtra em tempo real por código OU descrição
   const planosFiltrados = useMemo(() => {
     const q = planoBusca.trim().toLowerCase()
@@ -1006,8 +1036,13 @@ export default function ConfiguracoesPage() {
                     <InputValor
                       value={ctaSaldoInicial}
                       onValueChange={setCtaSaldoInicial}
+                      placeholder="Digite - para saldo negativo (cheque especial)"
                       className="bg-[#0B0F14] border-[#232B36] text-white h-9 mt-1"
                     />
+                    <p className="text-[10px] text-gray-500 mt-1">
+                      Aceita saldo negativo (cheque especial/saldo devedor): digite "-" antes do
+                      valor, ex.: -1.500,00.
+                    </p>
                   </div>
 
                   <div>
@@ -1110,7 +1145,6 @@ export default function ConfiguracoesPage() {
             <table className="w-full text-left text-sm text-gray-300">
               <thead className="bg-[#0B0F14] border-b border-[#232B36] text-xs text-gray-400 uppercase tracking-wider font-semibold">
                 <tr>
-                  <th className="py-3 px-4">Financeiro</th>
                   <th className="py-3 px-4">Banco</th>
                   <th className="py-3 px-4">Agência / Conta</th>
                   <th className="py-3 px-4">Tipo</th>
@@ -1122,43 +1156,92 @@ export default function ConfiguracoesPage() {
               <tbody className="divide-y divide-[#232B36]">
                 {contasFiltradas.length === 0 && (
                   <tr>
-                    <td colSpan={7} className="py-8 px-4 text-center text-sm text-gray-500">
+                    <td colSpan={6} className="py-8 px-4 text-center text-sm text-gray-500">
                       {contas.length === 0
                         ? 'Nenhuma conta bancária cadastrada ainda.'
                         : 'Nenhuma conta encontrada com os filtros selecionados.'}
                     </td>
                   </tr>
                 )}
-                {contasFiltradas.map((c) => {
-                  const fin = financeiros.find((f) => f.id === c.financeiro_id)
+                {contasAgrupadas.map((grupo) => {
+                  const cor = grupo.financeiro?.cor || '#00D68F'
                   return (
-                    <tr key={c.id} className="hover:bg-[#1A222D]/40">
-                      <td className="py-3 px-4 font-semibold text-white">{fin?.nome || '-'}</td>
-                      <td className="py-3 px-4 text-white font-medium">{c.banco}</td>
-                      <td className="py-3 px-4 font-mono text-xs">
-                        Ag: {c.agencia || 'S/A'} - C/C: {c.conta}
-                      </td>
-                      <td className="py-3 px-4 text-xs">{c.tipo}</td>
-                      <td className="py-3 px-4 text-xs font-mono text-gray-400">{c.pix || '-'}</td>
-                      <td className="py-3 px-4 text-right font-mono text-white font-bold">
-                        {formatCurrency(c.saldo_inicial)}
-                      </td>
-                      <td className="py-3 px-4 text-center">
-                        <button
-                          onClick={() => iniciarEdicaoConta(c)}
-                          title="Editar conta"
-                          className="p-1 text-gray-500 hover:text-[#00D68F] cursor-pointer mr-1"
-                        >
-                          <Edit2 className="w-4 h-4" />
-                        </button>
-                        <button
-                          onClick={() => handleExcluirConta(c.id)}
-                          className="p-1 text-gray-500 hover:text-[#FF5C5C] cursor-pointer"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
-                      </td>
-                    </tr>
+                    <Fragment key={grupo.financeiro?.id || grupo.contas[0]?.id || 'sem-fin'}>
+                      <tr className="bg-[#0B0F14] border-y border-[#2A3441]">
+                        <td colSpan={6} className="py-2 px-4">
+                          <div className="flex items-center gap-2 min-w-0">
+                            <span
+                              aria-hidden="true"
+                              className="w-2.5 h-2.5 rounded-full shrink-0"
+                              style={{ backgroundColor: cor }}
+                            />
+                            <span className="text-xs font-bold text-white">
+                              {grupo.financeiro?.nome || 'Sem empresa'}
+                            </span>
+                            {grupo.financeiro && (
+                              <Badge
+                                variant="outline"
+                                className="text-[10px] text-gray-400 border-[#232B36]"
+                              >
+                                {grupo.financeiro.tipo}
+                              </Badge>
+                            )}
+                            <span className="text-[11px] text-gray-500">
+                              {grupo.contas.length} {grupo.contas.length === 1 ? 'conta' : 'contas'}
+                            </span>
+                            <span className="ml-auto text-[11px] text-gray-500 whitespace-nowrap">
+                              Saldo inicial:{' '}
+                              <span
+                                className={`font-mono font-bold ${
+                                  totalContasGrupo(grupo.contas) < 0
+                                    ? 'text-[#FF5C5C]'
+                                    : 'text-[#00D68F]'
+                                }`}
+                              >
+                                {formatCurrency(totalContasGrupo(grupo.contas))}
+                              </span>
+                            </span>
+                          </div>
+                        </td>
+                      </tr>
+                      {grupo.contas.map((c) => (
+                        <tr key={c.id} className="hover:bg-[#1A222D]/40">
+                          <td className="py-3 px-4 text-white font-medium">{c.banco}</td>
+                          <td className="py-3 px-4 font-mono text-xs">
+                            Ag: {c.agencia || 'S/A'} - C/C: {c.conta}
+                          </td>
+                          <td className="py-3 px-4 text-xs">{c.tipo}</td>
+                          <td className="py-3 px-4 text-xs font-mono text-gray-400">
+                            {c.pix || '-'}
+                          </td>
+                          <td
+                            className={`py-3 px-4 text-right font-mono font-bold ${
+                              Number(c.saldo_inicial) < 0 ? 'text-[#FF5C5C]' : 'text-white'
+                            }`}
+                          >
+                            {formatCurrency(c.saldo_inicial)}
+                          </td>
+                          <td className="py-3 px-4 text-center">
+                            <button
+                              onClick={() => iniciarEdicaoConta(c)}
+                              title="Editar conta"
+                              aria-label={`Editar conta ${c.banco} ${c.conta}`}
+                              className="p-1 text-gray-500 hover:text-[#00D68F] cursor-pointer mr-1"
+                            >
+                              <Edit2 className="w-4 h-4" />
+                            </button>
+                            <button
+                              onClick={() => handleExcluirConta(c.id)}
+                              title="Excluir conta"
+                              aria-label={`Excluir conta ${c.banco} ${c.conta}`}
+                              className="p-1 text-gray-500 hover:text-[#FF5C5C] cursor-pointer"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          </td>
+                        </tr>
+                      ))}
+                    </Fragment>
                   )
                 })}
               </tbody>

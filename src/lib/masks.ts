@@ -24,13 +24,17 @@ function alnumDe(s: string): string {
  * tudo que não é dígito é descartado.
  */
 export function mascararMoeda(entrada: string): string {
-  const d = digitosDe(entrada)
+  // Sinal NEGATIVO permitido: "-1.500,00" → "-1.500,00" (saldo devedor /
+  // cheque especial). "-" digitado antes de qualquer dígito fixa o sinal;
+  // só dígitos participam do deslocamento de centavos.
+  const negativo = /(^|\s)-\s*[\d]/.test(entrada || '')
+  const d = (entrada || '').replace(/\D/g, '')
   if (!d) return ''
   const centavos = parseInt(d, 10)
   const reais = Math.floor(centavos / 100)
   const cents = String(centavos % 100).padStart(2, '0')
   const reaisFmt = reais.toLocaleString('pt-BR')
-  return `${reaisFmt},${cents}`
+  return `${negativo ? '-' : ''}${reaisFmt},${cents}`
 }
 
 /**
@@ -60,16 +64,18 @@ export function parseValorBR(s: string | number | null | undefined): number {
   if (t.includes(',')) {
     t = t.replace(/\./g, '').replace(',', '.')
   } else if (/\./.test(t)) {
-    const ehDecimal = /^\d{1,4}\.\d{1,2}$/.test(t)
+    const ehDecimal = /^-?\d{1,4}\.\d{1,2}$/.test(t)
     if (!ehDecimal) t = t.replace(/\./g, '')
   }
   return parseFloat(t)
 }
 
-/** Número → string no formato do input de moeda ("1234.56" → "1.234,56") */
+/** Número → string no formato do input de moeda ("1234.56" → "1.234,56"; negativo → "-1.234,56") */
 export function numeroParaMoedaInput(n: number | null | undefined): string {
   if (n == null || isNaN(Number(n))) return ''
-  return mascararMoeda(String(Math.round(Number(n) * 100)))
+  const centavos = Math.round(Number(n) * 100)
+  const m = mascararMoeda(String(Math.abs(centavos)))
+  return centavos < 0 && m ? `-${m}` : m
 }
 
 /** Máscara de dígitos puros (parcelas, dia de vencimento, RENAVAM, ano) */
