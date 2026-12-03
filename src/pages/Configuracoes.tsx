@@ -51,14 +51,10 @@ import FormularioGrupo, { ModoGrupo } from '@/components/FormularioGrupo'
 import FormularioCategoria, { ModoCategoria } from '@/components/FormularioCategoria'
 import { InputValor, InputData, InputDigitos, InputDocumento } from '@/components/MaskedInputs'
 import { parseValorBR, numeroParaMoedaInput, documentoValido } from '@/lib/masks'
+import { buscarRealizadoPorConta, saldoAtualConta, saldoAtualTotal } from '@/lib/saldoAtual'
 // InputValor mantém o estado como string mascarada ("1.234,56") —
 // parseFloat NÃO entende esse formato; usar parseValorBR ao salvar.
 const numeroDe = (s: string) => parseValorBR(s) || 0
-
-/** Soma dos saldos iniciais das contas de um grupo (negativo reflete) */
-function totalContasGrupo(contas: ContaBancaria[]): number {
-  return contas.reduce((acc, c) => acc + Number(c.saldo_inicial), 0)
-}
 
 // Chaves de persistência dos filtros no navegador
 const LS_FILTRO_CONTA_FIN = 'ccmf_filtro_conta_financeiro'
@@ -100,6 +96,8 @@ export default function ConfiguracoesPage() {
   const [planos, setPlanos] = useState<PlanoConta[]>([])
   const [contasFixas, setContasFixas] = useState<ContaFixa[]>([])
   const [loading, setLoading] = useState(true)
+  // Soma dos REALIZADOS por conta (uma consulta agregada) — base do saldo atual
+  const [realizadoPorConta, setRealizadoPorConta] = useState<Map<string, number>>(new Map())
 
   // Estados de formulário para cada aba
   // 1. Financeiro
@@ -217,6 +215,13 @@ export default function ConfiguracoesPage() {
       })
       setContasFixas(cfs)
       setRecorrentes(recs)
+      // Saldos atuais: soma dos realizados por conta (uma consulta só)
+      try {
+        setRealizadoPorConta(await buscarRealizadoPorConta())
+      } catch (errReal: any) {
+        console.error(errReal)
+        setRealizadoPorConta(new Map())
+      }
 
       if (fins.length > 0) {
         if (!ctaFinId) setCtaFinId(fins[0].id)
@@ -669,7 +674,16 @@ export default function ConfiguracoesPage() {
     }
     const linhas: string[] = []
     linhas.push(
-      ['Financeiro', 'Banco', 'Agência', 'Conta', 'Tipo', 'PIX', 'Saldo Inicial (R$)']
+      [
+        'Financeiro',
+        'Banco',
+        'Agência',
+        'Conta',
+        'Tipo',
+        'PIX',
+        'Saldo Atual (R$)',
+        'Saldo Inicial (R$)',
+      ]
         .map(esc)
         .join(';'),
     )
@@ -683,6 +697,7 @@ export default function ConfiguracoesPage() {
           c.conta,
           c.tipo,
           c.pix || '',
+          saldoAtualConta(c, realizadoPorConta).toFixed(2).replace('.', ','),
           Number(c.saldo_inicial).toFixed(2).replace('.', ','),
         ]
           .map(esc)
@@ -1149,6 +1164,7 @@ export default function ConfiguracoesPage() {
                   <th className="py-3 px-4">Agência / Conta</th>
                   <th className="py-3 px-4">Tipo</th>
                   <th className="py-3 px-4">PIX</th>
+                  <th className="py-3 px-4 text-right">Saldo Atual</th>
                   <th className="py-3 px-4 text-right">Saldo Inicial</th>
                   <th className="py-3 px-4 text-center">Ações</th>
                 </tr>
@@ -1156,7 +1172,7 @@ export default function ConfiguracoesPage() {
               <tbody className="divide-y divide-[#232B36]">
                 {contasFiltradas.length === 0 && (
                   <tr>
-                    <td colSpan={6} className="py-8 px-4 text-center text-sm text-gray-500">
+                    <td colSpan={7} className="py-8 px-4 text-center text-sm text-gray-500">
                       {contas.length === 0
                         ? 'Nenhuma conta bancária cadastrada ainda.'
                         : 'Nenhuma conta encontrada com os filtros selecionados.'}
@@ -1168,7 +1184,7 @@ export default function ConfiguracoesPage() {
                   return (
                     <Fragment key={grupo.financeiro?.id || grupo.contas[0]?.id || 'sem-fin'}>
                       <tr className="bg-[#0B0F14] border-y border-[#2A3441]">
-                        <td colSpan={6} className="py-2 px-4">
+                        <td colSpan={7} className="py-2 px-4">
                           <div className="flex items-center gap-2 min-w-0">
                             <span
                               aria-hidden="true"
@@ -1190,57 +1206,63 @@ export default function ConfiguracoesPage() {
                               {grupo.contas.length} {grupo.contas.length === 1 ? 'conta' : 'contas'}
                             </span>
                             <span className="ml-auto text-[11px] text-gray-500 whitespace-nowrap">
-                              Saldo inicial:{' '}
+                              Saldo atual:{' '}
                               <span
                                 className={`font-mono font-bold ${
-                                  totalContasGrupo(grupo.contas) < 0
+                                  saldoAtualTotal(grupo.contas, realizadoPorConta) < 0
                                     ? 'text-[#FF5C5C]'
                                     : 'text-[#00D68F]'
                                 }`}
                               >
-                                {formatCurrency(totalContasGrupo(grupo.contas))}
+                                {formatCurrency(saldoAtualTotal(grupo.contas, realizadoPorConta))}
                               </span>
                             </span>
                           </div>
                         </td>
                       </tr>
-                      {grupo.contas.map((c) => (
-                        <tr key={c.id} className="hover:bg-[#1A222D]/40">
-                          <td className="py-3 px-4 text-white font-medium">{c.banco}</td>
-                          <td className="py-3 px-4 font-mono text-xs">
-                            Ag: {c.agencia || 'S/A'} - C/C: {c.conta}
-                          </td>
-                          <td className="py-3 px-4 text-xs">{c.tipo}</td>
-                          <td className="py-3 px-4 text-xs font-mono text-gray-400">
-                            {c.pix || '-'}
-                          </td>
-                          <td
-                            className={`py-3 px-4 text-right font-mono font-bold ${
-                              Number(c.saldo_inicial) < 0 ? 'text-[#FF5C5C]' : 'text-white'
-                            }`}
-                          >
-                            {formatCurrency(c.saldo_inicial)}
-                          </td>
-                          <td className="py-3 px-4 text-center">
-                            <button
-                              onClick={() => iniciarEdicaoConta(c)}
-                              title="Editar conta"
-                              aria-label={`Editar conta ${c.banco} ${c.conta}`}
-                              className="p-1 text-gray-500 hover:text-[#00D68F] cursor-pointer mr-1"
+                      {grupo.contas.map((c) => {
+                        const saldoAtual = saldoAtualConta(c, realizadoPorConta)
+                        return (
+                          <tr key={c.id} className="hover:bg-[#1A222D]/40">
+                            <td className="py-3 px-4 text-white font-medium">{c.banco}</td>
+                            <td className="py-3 px-4 font-mono text-xs">
+                              Ag: {c.agencia || 'S/A'} - C/C: {c.conta}
+                            </td>
+                            <td className="py-3 px-4 text-xs">{c.tipo}</td>
+                            <td className="py-3 px-4 text-xs font-mono text-gray-400">
+                              {c.pix || '-'}
+                            </td>
+                            <td
+                              className={`py-3 px-4 text-right font-mono font-bold ${
+                                saldoAtual < 0 ? 'text-[#FF5C5C]' : 'text-white'
+                              }`}
                             >
-                              <Edit2 className="w-4 h-4" />
-                            </button>
-                            <button
-                              onClick={() => handleExcluirConta(c.id)}
-                              title="Excluir conta"
-                              aria-label={`Excluir conta ${c.banco} ${c.conta}`}
-                              className="p-1 text-gray-500 hover:text-[#FF5C5C] cursor-pointer"
-                            >
-                              <Trash2 className="w-4 h-4" />
-                            </button>
-                          </td>
-                        </tr>
-                      ))}
+                              {formatCurrency(saldoAtual)}
+                            </td>
+                            <td className="py-3 px-4 text-right font-mono text-xs text-gray-500">
+                              {formatCurrency(c.saldo_inicial)}
+                            </td>
+                            <td className="py-3 px-4 text-center">
+                              <button
+                                onClick={() => iniciarEdicaoConta(c)}
+                                title="Editar conta"
+                                aria-label={`Editar conta ${c.banco} ${c.conta}`}
+                                className="p-1 text-gray-500 hover:text-[#00D68F] cursor-pointer mr-1"
+                              >
+                                <Edit2 className="w-4 h-4" />
+                              </button>
+                              <button
+                                onClick={() => handleExcluirConta(c.id)}
+                                title="Excluir conta"
+                                aria-label={`Excluir conta ${c.banco} ${c.conta}`}
+                                className="p-1 text-gray-500 hover:text-[#FF5C5C] cursor-pointer"
+                              >
+                                <Trash2 className="w-4 h-4" />
+                              </button>
+                            </td>
+                          </tr>
+                        )
+                      })}
                     </Fragment>
                   )
                 })}
@@ -1774,6 +1796,7 @@ export default function ConfiguracoesPage() {
           <RelatorioContas
             financeiros={financeiros}
             contas={contas}
+            realizadoPorConta={realizadoPorConta}
             loading={loading}
             erro={null}
             onRecarregar={carregarTudo}

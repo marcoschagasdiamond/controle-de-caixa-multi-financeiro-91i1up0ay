@@ -1,6 +1,7 @@
 import React, { useState } from 'react'
 import { Financeiro, ContaBancaria } from '@/types/financeiro'
 import { formatCurrency } from '@/lib/formatters'
+import { saldosAtuaisPorConta } from '@/lib/saldoAtual'
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card'
 import { BarChart3, Building2, Landmark, PieChart, RefreshCw } from 'lucide-react'
 import { ResponsiveContainer, PieChart as RePieChart, Pie, Cell, Tooltip, Legend } from 'recharts'
@@ -8,6 +9,8 @@ import { ResponsiveContainer, PieChart as RePieChart, Pie, Cell, Tooltip, Legend
 interface Props {
   financeiros: Financeiro[]
   contas: ContaBancaria[]
+  /** Soma dos realizados por conta_id — calculada em Configuracoes e repassada */
+  realizadoPorConta: Map<string, number>
   loading: boolean
   erro: string | null
   onRecarregar: () => void
@@ -23,6 +26,7 @@ const CORES_TIPO: Record<string, string> = {
 export default function RelatorioContas({
   financeiros,
   contas,
+  realizadoPorConta,
   loading,
   erro,
   onRecarregar,
@@ -68,23 +72,25 @@ export default function RelatorioContas({
     )
   }
 
-  // Saldo total por financeiro — base: saldo inicial da conta
+  // Saldo ATUAL por financeiro: saldo inicial + realizados por conta (mesma
+  // fórmula da listagem de contas e dos cards do Painel)
+  const saldosConta = saldosAtuaisPorConta(contas, realizadoPorConta)
   const porFinanceiro = financeiros
     .map((f) => {
       const total = contas
         .filter((c) => c.financeiro_id === f.id)
-        .reduce((acc, c) => acc + Number(c.saldo_inicial), 0)
+        .reduce((acc, c) => acc + (saldosConta.get(c.id) || 0), 0)
       return { id: f.id, nome: f.nome, cor: f.cor || '#00D68F', tipo: f.tipo, total }
     })
     .sort((a, b) => b.total - a.total)
 
   const saldoGeral = porFinanceiro.reduce((acc, f) => acc + f.total, 0)
 
-  // Saldo por banco
+  // Saldo por banco (saldo atual, idem)
   const porBancoMap = new Map<string, { total: number; qtd: number }>()
   for (const c of contas) {
     const cur = porBancoMap.get(c.banco) || { total: 0, qtd: 0 }
-    cur.total += Number(c.saldo_inicial)
+    cur.total += saldosConta.get(c.id) || 0
     cur.qtd += 1
     porBancoMap.set(c.banco, cur)
   }
@@ -92,10 +98,10 @@ export default function RelatorioContas({
     .map(([banco, v]) => ({ banco, ...v }))
     .sort((a, b) => b.total - a.total)
 
-  // Distribuição por tipo
+  // Distribuição por tipo (saldo atual, idem)
   const porTipoMap = new Map<string, number>()
   for (const c of contas) {
-    porTipoMap.set(c.tipo, (porTipoMap.get(c.tipo) || 0) + Number(c.saldo_inicial))
+    porTipoMap.set(c.tipo, (porTipoMap.get(c.tipo) || 0) + (saldosConta.get(c.id) || 0))
   }
   const porTipo = Array.from(porTipoMap.entries())
     .map(([tipo, total]) => ({ tipo, total }))
@@ -124,8 +130,8 @@ export default function RelatorioContas({
           </div>
         </div>
         <p className="text-[11px] text-gray-500 mt-1">
-          Soma dos saldos iniciais de {contas.length} conta(s) bancária(s) — mesma base usada nos
-          cards do Painel.
+          Saldo atual de {contas.length} conta(s) bancária(s) — saldo inicial + lançamentos
+          realizados; mesma base usada nos cards do Painel.
         </p>
       </Card>
 
