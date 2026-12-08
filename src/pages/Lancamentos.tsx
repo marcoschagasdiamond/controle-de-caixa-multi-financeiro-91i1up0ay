@@ -844,6 +844,15 @@ export default function LancamentosPage() {
         return
       }
 
+      // GUARDA DE CRIAÇÃO (bug Fabiane/Copel): valor pago parcial informado, mas
+      // a divisão não aconteceu (status ficou "Previsto" — dividir exige
+      // realizado). Sem esta guarda o "valor pago" era engolido silenciosamente.
+      if (valorPagoNum && !dividir && !editandoId) {
+        throw new Error(
+          'Para registrar um pagamento parcial, o status do lançamento precisa ser "Realizado (Efetivado)". Ajuste o status ou limpe o campo Valor pago.',
+        )
+      }
+
       // MODO EDIÇÃO DE RECORRENTE: atualiza a programação (sem criar lançamento).
       // dia_mes vem do dia da data informada; em modo contínuo limpa total_parcelas.
       if (editandoRecorrenteId) {
@@ -1070,8 +1079,16 @@ export default function LancamentosPage() {
       const novosLcs = await FinanceiroService.getLancamentos()
       setLancamentos(novosLcs)
     } catch (err: any) {
-      // Exibe erro de violação de segregação patrimonial com destaque claro
-      setFormError(err.message || 'Erro ao registrar lançamento.')
+      // Falha NUNCA silenciosa (bug Fabiane/Copel): além do erro no formulário,
+      // um toast destrutivo garante que a tela JAMAIS feche sem explicar nada.
+      const mensagem = err?.message || err?.details || err?.hint || 'Erro ao registrar lançamento.'
+      setFormError(mensagem)
+      toast({
+        variant: 'destructive',
+        title: 'Não foi possível salvar o lançamento',
+        description: mensagem,
+        duration: 8000,
+      })
     } finally {
       setSaving(false)
     }
@@ -1850,37 +1867,41 @@ export default function LancamentosPage() {
                 </div>
 
                 {/* Valor pago (opcional, despesa): pagamento parcial da dívida.
-                    O lançamento grava o VALOR DEVIDO; valor_pago guarda o efetivamente pago. */}
-                {tipoLancamento === 'debito' && !editandoRecorrenteId && (
-                  <div className="space-y-1.5">
-                    <Label
-                      htmlFor="lanc-valor-pago"
-                      className="text-xs text-gray-400 flex items-center gap-1.5"
-                    >
-                      <Wallet className="w-3.5 h-3.5 text-gray-500" />
-                      Valor pago
-                      <span className="text-[10px] uppercase tracking-wide text-gray-500">
-                        opcional
-                      </span>
-                    </Label>
-                    <InputValor
-                      id="lanc-valor-pago"
-                      value={valorPago}
-                      onValueChange={setValorPago}
-                      prefixo={false}
-                      placeholder="0,00"
-                      className="bg-[#141A22] border-2 border-[#2A3441] text-white h-11 rounded-lg focus-visible:border-[#00D68F] focus-visible:ring-[#00D68F]/25"
-                    />
-                    <p className="text-[10px] text-gray-500">
-                      Menor que o valor? O restante fica como saldo devedor.
-                    </p>
-                    {saldoDevedorPrevisto != null && (
-                      <p className="text-[11px] font-bold text-[#FFB020]" role="status">
-                        Saldo devedor: {formatCurrency(saldoDevedorPrevisto)}
+                    Só aparece quando o fluxo de divisão realmente roda (status
+                    Realizado) — bug Fabiane/Copel: com status Previsto o campo
+                    aparecia e o valor pago era engolido sem aviso nenhum. */}
+                {tipoLancamento === 'debito' &&
+                  !editandoRecorrenteId &&
+                  statusLancamento === 'realizado' && (
+                    <div className="space-y-1.5">
+                      <Label
+                        htmlFor="lanc-valor-pago"
+                        className="text-xs text-gray-400 flex items-center gap-1.5"
+                      >
+                        <Wallet className="w-3.5 h-3.5 text-gray-500" />
+                        Valor pago
+                        <span className="text-[10px] uppercase tracking-wide text-gray-500">
+                          opcional
+                        </span>
+                      </Label>
+                      <InputValor
+                        id="lanc-valor-pago"
+                        value={valorPago}
+                        onValueChange={setValorPago}
+                        prefixo={false}
+                        placeholder="0,00"
+                        className="bg-[#141A22] border-2 border-[#2A3441] text-white h-11 rounded-lg focus-visible:border-[#00D68F] focus-visible:ring-[#00D68F]/25"
+                      />
+                      <p className="text-[10px] text-gray-500">
+                        Menor que o valor? O restante fica como saldo devedor.
                       </p>
-                    )}
-                  </div>
-                )}
+                      {saldoDevedorPrevisto != null && (
+                        <p className="text-[11px] font-bold text-[#FFB020]" role="status">
+                          Saldo devedor: {formatCurrency(saldoDevedorPrevisto)}
+                        </p>
+                      )}
+                    </div>
+                  )}
 
                 {/* Data do pagamento/recebimento (padrão hoje) */}
                 <div className="space-y-1.5">
@@ -1939,14 +1960,30 @@ export default function LancamentosPage() {
                     id="statusSelect"
                     aria-label="Status do lançamento"
                     value={statusLancamento}
-                    onChange={(e) =>
-                      setStatusLancamento(e.target.value as 'previsto' | 'realizado')
-                    }
+                    onChange={(e) => {
+                      const novo = e.target.value as 'previsto' | 'realizado'
+                      setStatusLancamento(novo)
+                      // Trocou para Previsto: o Valor pago parcial deixa de valer
+                      // (o campo some) — limpa para não engolir valor em silêncio.
+                      if (novo === 'previsto') setValorPago('')
+                    }}
                     className="w-full h-11 px-3 rounded-lg bg-[#141A22] border-2 border-[#2A3441] text-gray-300 text-sm outline-none focus:border-[#00D68F] focus:ring-2 focus:ring-[#00D68F]/25 cursor-pointer"
                   >
                     <option value="realizado">Realizado (Efetivado)</option>
                     <option value="previsto">Previsto (A vencer/receber)</option>
                   </select>
+                  {/* Aviso inline (bug Fabiane/Copel): com status Previsto o campo
+                      "Valor pago" nem aparece; se ele veio preenchido de antes,
+                      explica por que o valor parcial não será registrado. */}
+                  {tipoLancamento === 'debito' &&
+                    !editandoRecorrenteId &&
+                    statusLancamento === 'previsto' &&
+                    valorPago.trim() !== '' && (
+                      <p className="text-[11px] font-bold text-[#FFB020] mt-1.5" role="alert">
+                        Com status "Previsto" o campo Valor pago não se aplica: o valor total fica
+                        como previsto. Troque para "Realizado" para registrar o pagamento parcial.
+                      </p>
+                    )}
                 </div>
               </div>
             </section>

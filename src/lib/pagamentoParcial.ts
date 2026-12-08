@@ -26,11 +26,16 @@ export async function dividirDespesaParcial(payload: {
   if (!user) throw new Error('Usuário não autenticado')
 
   const valorDevido = Number(payload.base.valor)
+  if (!(valorDevido > 0)) throw new Error('Valor da despesa inválido para dividir o pagamento.')
   const valorPago = Math.min(Number(payload.valorPago), valorDevido)
+  if (!(valorPago > 0))
+    throw new Error('Valor pago inválido: informe um valor maior que zero para dividir.')
   const saldo = valorDevido - valorPago
   const quita = saldo <= TOLERANCIA
 
   // (a) Lançamento PAGO pelo valor pago — contabiliza no realizado.
+  // O erro vem COMPLETO (message/hint/details) e com contexto do campo —
+  // bug Fabiane/Copel: falha aqui fechava a tela sem gravar e sem erro algum.
   const { data: pago, error: erroPago } = await (supabase.from('lancamentos') as any)
     .insert({
       ...payload.base,
@@ -42,7 +47,12 @@ export async function dividirDespesaParcial(payload: {
     })
     .select()
     .single()
-  if (erroPago) throw erroPago
+  if (erroPago)
+    throw new Error(
+      `Não foi possível gravar a parte PAGA do lançamento: ${erroPago.message}${
+        erroPago.hint ? ` (${erroPago.hint})` : ''
+      }`,
+    )
 
   if (quita) {
     return { pago: pago as Lancamento, previsto: null }
@@ -64,7 +74,12 @@ export async function dividirDespesaParcial(payload: {
     })
     .select()
     .single()
-  if (erroPrevisto) throw erroPrevisto
+  if (erroPrevisto)
+    throw new Error(
+      `A parte PAGA foi gravada, mas o SALDO PREVISTO falhou: ${erroPrevisto.message}${
+        erroPrevisto.hint ? ` (${erroPrevisto.hint})` : ''
+      }`,
+    )
 
   return { pago: pago as Lancamento, previsto: previsto as Lancamento }
 }
